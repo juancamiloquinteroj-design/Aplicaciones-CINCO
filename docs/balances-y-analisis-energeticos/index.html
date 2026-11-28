@@ -1841,6 +1841,7 @@ html,body{overflow-x:hidden;margin:0}
   <div class="sidebar-title">Indicadores Cuentas Nuevas</div>
   <button class="sidebar-link active" id="icn-nav-cumplimiento" onclick="icnIrAVista('cumplimiento')">⏱ Cumplimiento Tiempos</button>
   <button class="sidebar-link" id="icn-nav-solicitudes" onclick="icnIrAVista('solicitudes')">📊 Solicitudes Radicadas</button>
+  <button class="sidebar-link" id="icn-nav-informe" onclick="icnIrAVista('informe')">📄 Informe</button>
   <button class="sidebar-link" id="icn-nav-parametrizacion" onclick="icnIrAVista('parametrizacion')">⚙ Parametrización</button>
 </aside>
 
@@ -2000,33 +2001,97 @@ html,body{overflow-x:hidden;margin:0}
   <!-- ===== SOLICITUDES RADICADAS ICN ===== -->
   <div id="icn-mod-solicitudes" class="hidden">
     <div class="card" style="margin-bottom:16px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
-        <div class="card-title" style="margin-bottom:0">Cantidad de Solicitudes Radicadas</div>
-        <button onclick="icnSolCargar()" style="background:var(--azul);color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;cursor:pointer">↻ Actualizar</button>
-      </div>
-      <div id="icn-sol-estado" style="font-size:12px;color:var(--text3);margin-bottom:10px"></div>
+      <div class="card-title" style="margin-bottom:10px">Cantidad de Solicitudes Radicadas</div>
 
-      <!-- Gráfico línea+barra por zona -->
-      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Evolución mensual por Zona</div>
-      <div style="position:relative;height:280px;margin-bottom:24px">
-        <canvas id="icn-sol-chart"></canvas>
-      </div>
-
-      <!-- Dos tablas lado a lado -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px" id="icn-sol-tablas-wrap">
-        <!-- Tabla zonas -->
+      <!-- Fila 1: filtros -->
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
         <div>
-          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Zona — último mes</div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Zona</div>
+          <select id="icn-sol-f-zona" class="form-select" style="min-width:170px;font-size:12px" onchange="icnSolCargar()"><option value="">Todas</option></select>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Tipo</div>
+          <select id="icn-sol-f-tipo" class="form-select" style="min-width:260px;font-size:12px" onchange="icnSolCargar()"><option value="">Todos</option></select>
+        </div>
+        <button onclick="icnSolCargar()" class="icn-chip" title="Volver a consultar">↻ Actualizar</button>
+      </div>
+
+      <!-- Fila 2: período -->
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+        <span style="font-size:11px;color:var(--text3);white-space:nowrap">Período:</span>
+        <button id="icn-sol-chip-todo" class="icn-chip" onclick="icnSolSetRango('todo')">Todo</button>
+        <button id="icn-sol-chip-6m" class="icn-chip" onclick="icnSolSetRango('6m')">6M</button>
+        <button id="icn-sol-chip-1a" class="icn-chip active" onclick="icnSolSetRango('1a')">1A</button>
+        <button id="icn-sol-chip-custom" class="icn-chip" onclick="icnSolSetRango('custom')">Personalizado</button>
+        <div id="icn-sol-rango-custom" style="display:none;align-items:center;gap:4px">
+          <input type="month" id="icn-sol-desde" class="form-select" style="min-width:130px;font-size:12px" onchange="icnSolCargar()">
+          <span style="color:var(--text3);font-size:12px">→</span>
+          <input type="month" id="icn-sol-hasta" class="form-select" style="min-width:130px;font-size:12px" onchange="icnSolCargar()">
+        </div>
+        <span style="margin-left:6px;border-left:1px solid var(--border);height:18px"></span>
+        <button id="icn-sol-btn-etiquetas" class="icn-chip active" onclick="icnSolToggleEtiquetas()">Etiquetas</button>
+        <span id="icn-sol-estado" style="font-size:11px;color:var(--text3);margin-left:8px"></span>
+      </div>
+
+      <!-- KPIs -->
+      <div id="icn-sol-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px"></div>
+
+      <!-- Gráficas -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;margin-bottom:18px">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Evolución mensual — Total y por Zona</div>
+          <div style="position:relative;height:300px"><canvas id="icn-sol-chart"></canvas></div>
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Solicitudes por Tipo — <span id="icn-sol-tipo-mes-lbl"></span></div>
+          <div style="position:relative;height:300px"><canvas id="icn-sol-chart-tipo"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tablas -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px" id="icn-sol-tablas-wrap">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Zona</div>
           <div id="icn-sol-tabla-zona" style="overflow-x:auto"></div>
         </div>
-        <!-- Tabla tipos -->
         <div>
-          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Tipo — último mes</div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Tipo</div>
           <div id="icn-sol-tabla-tipo" style="overflow-x:auto"></div>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- ===== INFORME ICN ===== -->
+  <div id="icn-mod-informe" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:4px">Informe técnico — Cuentas Nuevas</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:14px">Genera el informe en la plantilla Word de CINCO. Por ahora se completa automáticamente hasta el numeral 5 (Metodología); las secciones siguientes quedan como en la plantilla.</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 16px" id="icn-inf-form">
+        <label class="icn-inf-campo"><span>Mes del informe</span><select id="icn-inf-mes" class="form-select"></select></label>
+        <label class="icn-inf-campo"><span>Fecha de emisión</span><input type="date" id="icn-inf-fecha" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Cliente</span><input id="icn-inf-cliente" class="form-select" value="ELECTRIFICADORA DEL HUILA S.A. E.S.P."></label>
+        <label class="icn-inf-campo"><span>Código del documento</span><input id="icn-inf-codigo" class="form-select" value="CIN-IT-2026-001"></label>
+        <label class="icn-inf-campo"><span>Versión</span><input id="icn-inf-version" class="form-select" value="01"></label>
+        <label class="icn-inf-campo"><span>Elaboró — nombre</span><input id="icn-inf-elaboro-nombre" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Elaboró — cargo</span><input id="icn-inf-elaboro-cargo" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Revisó — nombre</span><input id="icn-inf-reviso-nombre" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Revisó — cargo</span><input id="icn-inf-reviso-cargo" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Aprobó — nombre <span style="opacity:.6">(vacío = el que revisó)</span></span><input id="icn-inf-aprobo-nombre" class="form-select"></label>
+        <label class="icn-inf-campo"><span>Dirección CINCO (pie de página)</span><input id="icn-inf-direccion" class="form-select" placeholder="Opcional"></label>
+        <label class="icn-inf-campo"><span>Teléfono CINCO (pie de página)</span><input id="icn-inf-telefono" class="form-select" placeholder="Opcional"></label>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap">
+        <button id="icn-inf-btn" onclick="icnInfGenerar()" style="background:var(--azul);color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer">⬇ Generar informe (.docx)</button>
+        <span id="icn-inf-msg" style="font-size:12px;color:var(--text3)"></span>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:10px">Al abrir el archivo, Word pregunta si desea actualizar los campos: responda <b>Sí</b> para que la tabla de contenido quede con los números de página correctos.</div>
+    </div>
+  </div>
+  <style>
+    .icn-inf-campo{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text3)}
+    .icn-inf-campo .form-select{font-size:12px;width:100%;box-sizing:border-box}
+  </style>
 
   <!-- ===== PARAMETRIZACIÓN ICN ===== -->
   <div id="icn-mod-parametrizacion" class="hidden">
@@ -10502,95 +10567,172 @@ function toggleSidebarIcn(){
 
 // ===== MÓDULO SOLICITUDES RADICADAS =====
 let _icnSolCargado = false;
-let _icnSolChart   = null;
+let _icnSolChart = null;
+let _icnSolChartTipo = null;
+let _icnSolRango = '1a';
+let _icnSolEtiquetas = true;
+let _icnSolData = null;
 const _MESES_CORTOS = ['','Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 const _ZONA_COLORES = {
-  'Zona Norte':      '#3b82f6',
-  'Zona Sur':        '#10b981',
-  'Zona Centro':     '#f59e0b',
-  'Zona Occidente':  '#8b5cf6',
+  'Zona Norte':     '#3b82f6',
+  'Zona Sur':       '#10b981',
+  'Zona Centro':    '#f59e0b',
+  'Zona Occidente': '#8b5cf6',
 };
 const _ZONA_COLOR_DEFAULT = '#6b7280';
+
+function _icnSolEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _icnSolTxtColor(){ return getComputedStyle(document.documentElement).getPropertyValue('--text1').trim() || '#1e293b'; }
+function _icnSolMesLbl(m){ const [a, mo] = m.split('-'); return `${_MESES_CORTOS[+mo]} ${a}`; }
+function _icnSolKey(r){ return `${r.anio}-${String(r.mes).padStart(2,'0')}`; }
+function _icnSolSumaMes(m){ const [a, mo] = m.split('-'); return a*12 + (+mo); }
 
 async function icnSolCargar(){
   const estado = document.getElementById('icn-sol-estado');
   if(estado) estado.textContent = 'Cargando…';
+  const qs = new URLSearchParams();
+  const zona = document.getElementById('icn-sol-f-zona')?.value || '';
+  const tipo = document.getElementById('icn-sol-f-tipo')?.value || '';
+  if(zona) qs.set('zona', zona);
+  if(tipo) qs.set('tipo', tipo);
   try {
-    const r = await apiFetch('/api/cantidad-solicitudes/resumen');
+    _icnSolData = await apiGet('/api/cantidad-solicitudes/resumen' + (qs.toString() ? '?' + qs : ''));
     _icnSolCargado = true;
     if(estado) estado.textContent = '';
-    icnSolRender(r);
+    _icnSolPoblarFiltros(_icnSolData);
+    icnSolRender();
   } catch(e){
     if(estado) estado.textContent = 'Error al cargar: ' + e.message;
   }
 }
 
-function icnSolRender(data){
+function _icnSolPoblarFiltros(data){
+  [['icn-sol-f-zona', data.zonas, 'Todas'], ['icn-sol-f-tipo', data.tipos, 'Todos']].forEach(([id, lista, todos])=>{
+    const sel = document.getElementById(id);
+    if(!sel) return;
+    const actual = sel.value;
+    sel.innerHTML = `<option value="">${todos}</option>` + (lista||[]).map(v=>`<option value="${_icnSolEsc(v)}">${_icnSolEsc(v)}</option>`).join('');
+    sel.value = (lista||[]).includes(actual) ? actual : '';
+  });
+}
+
+function icnSolSetRango(r){
+  _icnSolRango = r;
+  ['todo','6m','1a','custom'].forEach(k=>document.getElementById(`icn-sol-chip-${k}`)?.classList.toggle('active', k===r));
+  const custom = document.getElementById('icn-sol-rango-custom');
+  if(custom) custom.style.display = r==='custom' ? 'flex' : 'none';
+  if(r==='custom' && _icnSolData){
+    const ms = _icnSolData.meses || [];
+    const d = document.getElementById('icn-sol-desde'), h = document.getElementById('icn-sol-hasta');
+    if(d && !d.value) d.value = ms[0] || '';
+    if(h && !h.value) h.value = ms[ms.length-1] || '';
+  }
+  if(_icnSolData) icnSolRender();
+}
+
+function icnSolToggleEtiquetas(){
+  _icnSolEtiquetas = !_icnSolEtiquetas;
+  document.getElementById('icn-sol-btn-etiquetas')?.classList.toggle('active', _icnSolEtiquetas);
+  if(_icnSolData) icnSolRender();
+}
+
+function _icnSolMesesEnRango(){
+  const todos = (_icnSolData?.meses || []).slice().sort();
+  if(!todos.length) return [];
+  if(_icnSolRango === 'custom'){
+    const d = document.getElementById('icn-sol-desde')?.value || todos[0];
+    const h = document.getElementById('icn-sol-hasta')?.value || todos[todos.length-1];
+    return todos.filter(m => m >= d && m <= h);
+  }
+  if(_icnSolRango === 'todo') return todos;
+  const n = _icnSolRango === '6m' ? 6 : 12;
+  const fin = _icnSolSumaMes(todos[todos.length-1]);
+  return todos.filter(m => _icnSolSumaMes(m) > fin - n);
+}
+
+function icnSolRender(){
+  const data = _icnSolData;
+  if(!data) return;
   const { por_zona, por_tipo, por_mes } = data;
+  const meses = _icnSolMesesEnRango();
+  const mesLabels = meses.map(_icnSolMesLbl);
+  const ultimoMes = meses[meses.length-1] || null;
+  // El mes anterior se toma de todos los meses cargados, aunque quede fuera del rango visible
+  const todos = (data.meses || []).slice().sort();
+  const iUlt = ultimoMes ? todos.indexOf(ultimoMes) : -1;
+  const anteriorMes = iUlt > 0 ? todos[iUlt-1] : null;
 
-  // Meses únicos ordenados
-  const mesesSet = new Set(por_mes.map(r => `${r.anio}-${String(r.mes).padStart(2,'0')}`));
-  const meses = [...mesesSet].sort();
-  const mesLabels = meses.map(m => { const [a, mo] = m.split('-'); return `${_MESES_CORTOS[+mo]} ${a}`; });
-
-  // Último mes disponible
-  const ultimoMes = meses[meses.length - 1] || null;
-  const penultimoMes = meses.length >= 2 ? meses[meses.length - 2] : null;
-
-  // Zonas únicas
+  const cant = (lista, campo, valor, mes) => {
+    const f = lista.find(r => _icnSolKey(r) === mes && (campo ? r[campo] === valor : true));
+    return f ? Number(f.cantidad) : 0;
+  };
+  const totalMes = m => cant(por_mes, null, null, m);
   const zonas = [...new Set(por_zona.map(r => r.zona))].sort();
+  const tipos = [...new Set(por_tipo.map(r => r.tipo))].sort();
 
-  // ---- GRÁFICO ----
+  // ---- KPIs ----
+  const kpiDiv = document.getElementById('icn-sol-kpis');
+  if(kpiDiv){
+    if(!meses.length){
+      kpiDiv.innerHTML = '<div style="font-size:12px;color:var(--text3)">Sin datos para los filtros seleccionados.</div>';
+    } else {
+      const totPer = meses.reduce((s,m)=>s+totalMes(m),0);
+      const ult = totalMes(ultimoMes);
+      const ant = anteriorMes ? totalMes(anteriorMes) : null;
+      const varTxt = (ant!=null && ant>0) ? (()=>{ const p=(ult-ant)/ant*100; const c=p>0?'#10b981':p<0?'#ef476f':'var(--text3)'; return `<span style="color:${c};font-weight:700">${p>0?'▲':p<0?'▼':'–'} ${Math.abs(p).toFixed(1)}%</span> vs ${_icnSolMesLbl(anteriorMes)}`; })() : 'sin mes anterior';
+      const topZ = zonas.map(z=>[z, cant(por_zona,'zona',z,ultimoMes)]).sort((a,b)=>b[1]-a[1])[0];
+      const topT = tipos.map(t=>[t, cant(por_tipo,'tipo',t,ultimoMes)]).sort((a,b)=>b[1]-a[1])[0];
+      const card = (titulo, valor, sub) => `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 14px">
+          <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.3px">${titulo}</div>
+          <div style="font-size:22px;font-weight:800;color:var(--text1);line-height:1.2">${valor}</div>
+          <div style="font-size:11px;color:var(--text3)">${sub}</div></div>`;
+      kpiDiv.innerHTML =
+        card(`Radicadas ${_icnSolMesLbl(ultimoMes)}`, ult.toLocaleString('es-CO'), varTxt) +
+        card('Total período', totPer.toLocaleString('es-CO'), `${meses.length} mes(es)`) +
+        card('Promedio mensual', Math.round(totPer/meses.length).toLocaleString('es-CO'), 'en el período') +
+        card('Zona con más solicitudes', topZ ? _icnSolEsc(topZ[0]) : '--', topZ ? `${topZ[1]} en ${_icnSolMesLbl(ultimoMes)}` : '') +
+        card('Tipo más frecuente', topT ? `<span style="font-size:14px">${_icnSolEsc(topT[0])}</span>` : '--', topT ? `${topT[1]} en ${_icnSolMesLbl(ultimoMes)}` : '');
+    }
+  }
+
+  // ---- Gráfico evolución: barras apiladas por zona + línea total ----
   const ctx = document.getElementById('icn-sol-chart');
   if(ctx){
     if(_icnSolChart){ _icnSolChart.destroy(); _icnSolChart = null; }
-
-    // Datasets: una serie por zona (barras apiladas) + línea total
     const datasets = zonas.map(zona => {
       const color = _ZONA_COLORES[zona] || _ZONA_COLOR_DEFAULT;
       return {
-        type: 'bar',
-        label: zona,
-        data: meses.map(m => {
-          const [a, mo] = m.split('-');
-          const f = por_zona.find(r => r.anio==+a && r.mes==+mo && r.zona===zona);
-          return f ? f.cantidad : 0;
-        }),
-        backgroundColor: color + 'cc',
-        borderColor: color,
-        borderWidth: 1,
-        stack: 'zonas',
+        type: 'bar', label: zona, order: 2,
+        data: meses.map(m => cant(por_zona, 'zona', zona, m)),
+        backgroundColor: color + 'cc', borderColor: color, borderWidth: 1, stack: 'zonas',
+        datalabels: { display: ctx2 => _icnSolEtiquetas && ctx2.dataset.data[ctx2.dataIndex] > 0, color: '#fff', font: { size: 10, weight: 'bold' } },
       };
     });
-
-    // Línea total
+    const totales = meses.map(totalMes);
     datasets.push({
-      type: 'line',
-      label: 'Total',
-      data: meses.map(m => {
-        const [a, mo] = m.split('-');
-        const f = por_mes.find(r => r.anio==+a && r.mes==+mo);
-        return f ? f.cantidad : 0;
-      }),
-      borderColor: '#1e293b',
-      backgroundColor: 'transparent',
-      borderWidth: 2.5,
-      pointRadius: 4,
-      pointBackgroundColor: '#1e293b',
-      tension: 0.3,
-      stack: undefined,
-      datalabels: { display: true, align: 'top', color: '#1e293b', font: { weight: 'bold', size: 11 },
-        formatter: v => v > 0 ? v : '' },
+      type: 'line', label: 'Total', order: 1,
+      data: totales,
+      borderColor: '#1e293b', backgroundColor: '#1e293b', borderWidth: 2.5,
+      pointRadius: 4, pointBackgroundColor: '#1e293b', tension: 0.3,
+      datalabels: {
+        display: () => _icnSolEtiquetas, align: 'top', anchor: 'end', color: _icnSolTxtColor(),
+        font: { weight: 'bold', size: 11 },
+        formatter: (v, c) => {
+          const i = c.dataIndex;
+          if(i === 0 || !totales[i-1]) return v;
+          const p = (v - totales[i-1]) / totales[i-1] * 100;
+          return `${v}\n${p>0?'▲':'▼'}${Math.abs(p).toFixed(1)}%`;
+        },
+      },
     });
-
     _icnSolChart = new Chart(ctx, {
       data: { labels: mesLabels, datasets },
       options: {
         responsive: true, maintainAspectRatio: false,
+        layout: { padding: { top: 28 } },
         plugins: {
           legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 14 } },
           tooltip: { mode: 'index', intersect: false },
-          datalabels: { display: false },
         },
         scales: {
           x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } },
@@ -10600,83 +10742,69 @@ function icnSolRender(data){
     });
   }
 
-  // ---- TABLAS ----
-  function _varHTML(actual, anterior){
-    if(anterior == null || anterior === 0) return '<td style="text-align:right">--</td><td style="text-align:right">--</td>';
-    const dif = actual - anterior;
-    const pct = (dif / anterior * 100).toFixed(1);
-    const color = dif > 0 ? '#10b981' : dif < 0 ? '#ef476f' : 'var(--text3)';
-    const flecha = dif > 0 ? '▲' : dif < 0 ? '▼' : '–';
-    return `<td style="text-align:right;color:${color};font-weight:700">${flecha} ${Math.abs(dif)}</td>
-            <td style="text-align:right;color:${color};font-weight:700">${flecha} ${Math.abs(pct)}%</td>`;
+  // ---- Gráfico por tipo (último mes del rango) ----
+  const lblTipo = document.getElementById('icn-sol-tipo-mes-lbl');
+  if(lblTipo) lblTipo.textContent = ultimoMes ? _icnSolMesLbl(ultimoMes) : '';
+  const ctxT = document.getElementById('icn-sol-chart-tipo');
+  if(ctxT){
+    if(_icnSolChartTipo){ _icnSolChartTipo.destroy(); _icnSolChartTipo = null; }
+    const filasT = tipos.map(t => [t, cant(por_tipo, 'tipo', t, ultimoMes)]).filter(x => x[1] > 0).sort((a,b) => b[1]-a[1]);
+    _icnSolChartTipo = new Chart(ctxT, {
+      type: 'bar',
+      data: { labels: filasT.map(x => x[0]), datasets: [{
+        label: 'Solicitudes', data: filasT.map(x => x[1]),
+        backgroundColor: '#3b82f6cc', borderColor: '#3b82f6', borderWidth: 1,
+        datalabels: { display: () => _icnSolEtiquetas, anchor: 'end', align: 'end', color: _icnSolTxtColor(), font: { size: 11, weight: 'bold' } },
+      }]},
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        layout: { padding: { right: 36 } },
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, ticks: { font: { size: 11 } } }, y: { ticks: { font: { size: 11 } } } },
+      },
+    });
   }
 
-  const thSt = 'padding:7px 10px;font-size:11px;font-weight:700;color:var(--text3);background:var(--bg3);white-space:nowrap;text-align:right';
+  // ---- Tablas ----
+  const thSt  = 'padding:7px 10px;font-size:11px;font-weight:700;color:var(--text3);background:var(--bg3);white-space:nowrap;text-align:right';
   const thStL = thSt.replace('text-align:right','text-align:left');
   const tdSt  = 'padding:6px 10px;font-size:12px;border-top:1px solid var(--border);text-align:right';
   const tdStL = tdSt.replace('text-align:right','text-align:left');
-
-  // Tabla zonas
-  const tblZona = document.getElementById('icn-sol-tabla-zona');
-  if(tblZona && ultimoMes){
-    const [ua, um] = ultimoMes.split('-');
-    const [pa, pm] = penultimoMes ? penultimoMes.split('-') : [null, null];
-    const mesLbl = `${_MESES_CORTOS[+um]} ${ua}`;
+  const varCeldas = (actual, anterior) => {
+    if(anterior == null || anterior === 0) return `<td style="${tdSt}">--</td><td style="${tdSt}">--</td>`;
+    const dif = actual - anterior;
+    const pct = (dif / anterior * 100).toFixed(1);
+    const color = dif > 0 ? '#10b981' : dif < 0 ? '#ef476f' : 'var(--text3)';
+    const fl = dif > 0 ? '▲' : dif < 0 ? '▼' : '–';
+    return `<td style="${tdSt};color:${color};font-weight:700">${fl} ${Math.abs(dif)}</td><td style="${tdSt};color:${color};font-weight:700">${fl} ${Math.abs(pct)}%</td>`;
+  };
+  const tabla = (elId, etiqueta, items, campo, lista) => {
+    const el = document.getElementById(elId);
+    if(!el) return;
+    if(!ultimoMes){ el.innerHTML = '<div style="font-size:12px;color:var(--text3)">Sin datos.</div>'; return; }
+    let tA = 0, tP = 0, tAc = 0;
     let rows = '';
-    let totAct = 0, totAnt = 0;
-    zonas.forEach(zona => {
-      const fA = por_zona.find(r => r.anio==+ua && r.mes==+um && r.zona===zona);
-      const fP = pa ? por_zona.find(r => r.anio==+pa && r.mes==+pm && r.zona===zona) : null;
-      const cant = fA ? fA.cantidad : 0;
-      const cantAnt = fP ? fP.cantidad : null;
-      totAct += cant;
-      if(cantAnt != null) totAnt += cantAnt;
-      rows += `<tr><td style="${tdStL}">${zona}</td><td style="${tdSt};font-weight:700">${cant}</td>${_varHTML(cant, cantAnt)}</tr>`;
+    items.forEach(it => {
+      const a = cant(lista, campo, it, ultimoMes);
+      const p = anteriorMes ? cant(lista, campo, it, anteriorMes) : null;
+      const ac = meses.reduce((s,m) => s + cant(lista, campo, it, m), 0);
+      if(!a && !p && !ac) return;
+      tA += a; if(p != null) tP += p; tAc += ac;
+      rows += `<tr><td style="${tdStL}">${_icnSolEsc(it)}</td><td style="${tdSt};font-weight:700">${a}</td>${varCeldas(a, p)}<td style="${tdSt}">${ac}</td></tr>`;
     });
-    rows += `<tr style="font-weight:700;background:var(--bg3)"><td style="${tdStL}">Total</td><td style="${tdSt};font-weight:700">${totAct}</td>${_varHTML(totAct, penultimoMes ? totAnt : null)}</tr>`;
-    tblZona.innerHTML = `<div style="font-size:11px;color:var(--text3);margin-bottom:4px">${mesLbl}</div>
-      <table style="width:100%;border-collapse:collapse">
+    rows += `<tr style="background:var(--bg3)"><td style="${tdStL};font-weight:700">Total</td><td style="${tdSt};font-weight:700">${tA}</td>${varCeldas(tA, anteriorMes ? tP : null)}<td style="${tdSt};font-weight:700">${tAc}</td></tr>`;
+    el.innerHTML = `<table style="width:100%;border-collapse:collapse">
         <thead><tr>
-          <th style="${thStL}">Zona</th>
-          <th style="${thSt}">Cantidad</th>
+          <th style="${thStL}">${etiqueta}</th>
+          <th style="${thSt}">${_icnSolMesLbl(ultimoMes)}</th>
           <th style="${thSt}">Variación</th>
           <th style="${thSt}">Variación %</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-  }
-
-  // Tabla tipos
-  const tblTipo = document.getElementById('icn-sol-tabla-tipo');
-  if(tblTipo && ultimoMes){
-    const [ua, um] = ultimoMes.split('-');
-    const [pa, pm] = penultimoMes ? penultimoMes.split('-') : [null, null];
-    const mesLbl = `${_MESES_CORTOS[+um]} ${ua}`;
-    const tipos = [...new Set(por_tipo.map(r => r.tipo))].sort();
-    let rows = '';
-    let totAct = 0, totAnt = 0;
-    tipos.forEach(tipo => {
-      const fA = por_tipo.find(r => r.anio==+ua && r.mes==+um && r.tipo===tipo);
-      const fP = pa ? por_tipo.find(r => r.anio==+pa && r.mes==+pm && r.tipo===tipo) : null;
-      const cant = fA ? fA.cantidad : 0;
-      const cantAnt = fP ? fP.cantidad : null;
-      if(!cant && !cantAnt) return;
-      totAct += cant;
-      if(cantAnt != null) totAnt += cantAnt;
-      rows += `<tr><td style="${tdStL}">${tipo}</td><td style="${tdSt};font-weight:700">${cant}</td>${_varHTML(cant, cantAnt)}</tr>`;
-    });
-    rows += `<tr style="font-weight:700;background:var(--bg3)"><td style="${tdStL}">Total</td><td style="${tdSt};font-weight:700">${totAct}</td>${_varHTML(totAct, penultimoMes ? totAnt : null)}</tr>`;
-    tblTipo.innerHTML = `<div style="font-size:11px;color:var(--text3);margin-bottom:4px">${mesLbl}</div>
-      <table style="width:100%;border-collapse:collapse">
-        <thead><tr>
-          <th style="${thStL}">Tipo</th>
-          <th style="${thSt}">Cantidad</th>
-          <th style="${thSt}">Variación</th>
-          <th style="${thSt}">Variación %</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-  }
+          <th style="${thSt}">Acumulado período</th>
+        </tr></thead><tbody>${rows}</tbody></table>
+      <div style="font-size:10.5px;color:var(--text3);margin-top:4px">Variación respecto a ${anteriorMes ? _icnSolMesLbl(anteriorMes) : 'mes anterior (sin datos cargados)'}.</div>`;
+  };
+  tabla('icn-sol-tabla-zona', 'Zona', zonas, 'zona', por_zona);
+  tabla('icn-sol-tabla-tipo', 'Tipo', tipos, 'tipo', por_tipo);
 }
 // ===== FIN MÓDULO SOLICITUDES RADICADAS =====
 
@@ -10688,9 +10816,74 @@ function icnIrAVista(vista){
   document.getElementById('icn-mod-cumplimiento')?.classList.toggle('hidden', vista!=='cumplimiento');
   document.getElementById('icn-mod-parametrizacion')?.classList.toggle('hidden', vista!=='parametrizacion');
   document.getElementById('icn-mod-solicitudes')?.classList.toggle('hidden', vista!=='solicitudes');
+  document.getElementById('icn-mod-informe')?.classList.toggle('hidden', vista!=='informe');
   if(vista === 'parametrizacion') icnParamRender();
   if(vista === 'solicitudes' && !_icnSolCargado) icnSolCargar();
+  if(vista === 'informe') icnInfIniciar();
 }
+
+// ===== MÓDULO INFORME =====
+const _ICN_INF_CAMPOS = ['cliente','codigo','version','elaboro-nombre','elaboro-cargo','reviso-nombre','reviso-cargo','aprobo-nombre','direccion','telefono'];
+let _icnInfMesesCargados = false;
+
+async function icnInfIniciar(){
+  // Los datos de firma se recuerdan por navegador (comodidad, no es información compartida)
+  let guardado = {};
+  try{ guardado = JSON.parse(localStorage.getItem('icn_informe_campos') || '{}'); }catch(e){}
+  _ICN_INF_CAMPOS.forEach(k=>{
+    const el = document.getElementById(`icn-inf-${k}`);
+    if(el && guardado[k] != null && !el.dataset.tocado) el.value = guardado[k];
+  });
+  const fecha = document.getElementById('icn-inf-fecha');
+  if(fecha && !fecha.value) fecha.value = new Date().toISOString().slice(0,10);
+  if(_icnInfMesesCargados) return;
+  const sel = document.getElementById('icn-inf-mes');
+  try{
+    const r = await apiGet('/api/cuentas-nuevas/informe/meses');
+    const ms = r.meses || [];
+    sel.innerHTML = ms.map(m=>{ const [a,mo] = m.split('-'); return `<option value="${m}">${_ICN_MESES_LARGOS[+mo]} ${a}</option>`; }).join('');
+    _icnInfMesesCargados = true;
+  }catch(e){
+    document.getElementById('icn-inf-msg').textContent = 'No se pudieron cargar los meses: ' + e.message;
+  }
+}
+
+const _ICN_MESES_LARGOS = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+
+async function icnInfGenerar(){
+  if(DEMO){ alert('No disponible en modo demo.'); return; }
+  const msg = document.getElementById('icn-inf-msg');
+  const btn = document.getElementById('icn-inf-btn');
+  const v = k => (document.getElementById(`icn-inf-${k}`)?.value || '').trim();
+  const mes = v('mes');
+  if(!mes){ msg.textContent = 'Seleccione el mes del informe.'; return; }
+  const campos = {};
+  _ICN_INF_CAMPOS.forEach(k=>campos[k] = v(k));
+  try{ localStorage.setItem('icn_informe_campos', JSON.stringify(campos)); }catch(e){}
+  const body = {
+    mes, fecha_emision: v('fecha') || null,
+    cliente: campos['cliente'], codigo: campos['codigo'], version: campos['version'],
+    elaboro_nombre: campos['elaboro-nombre'], elaboro_cargo: campos['elaboro-cargo'],
+    reviso_nombre: campos['reviso-nombre'], reviso_cargo: campos['reviso-cargo'],
+    aprobo_nombre: campos['aprobo-nombre'], direccion: campos['direccion'], telefono: campos['telefono'],
+  };
+  btn.disabled = true; msg.textContent = 'Generando…';
+  try{
+    const res = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/informe`, {
+      method: 'POST', headers: {...authHeaders(), 'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    }, AUTH_TIMEOUT_MS);
+    if(!res.ok){ const d = await res.json().catch(()=>null); throw new Error((d && d.detail) || 'No se pudo generar el informe.'); }
+    const blob = await res.blob();
+    const [a, mo] = mes.split('-');
+    _expDescargarBlob(blob, `Informe Cuentas Nuevas ${_ICN_MESES_LARGOS[+mo]} ${a}.docx`);
+    msg.textContent = 'Informe generado.';
+  }catch(e){
+    msg.textContent = 'Error: ' + e.message;
+  }finally{
+    btn.disabled = false;
+  }
+}
+// ===== FIN MÓDULO INFORME =====
 
 const _ICN_CTR_IDS = ['abt','lbt','pme','prt','agpe','tri','cin','pro'];
 let _icnCtrVista = 'abt';
