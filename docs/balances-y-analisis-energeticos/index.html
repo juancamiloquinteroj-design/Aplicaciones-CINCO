@@ -1840,6 +1840,7 @@ html,body{overflow-x:hidden;margin:0}
 <aside id="icn-sidebar" class="sidebar hidden">
   <div class="sidebar-title">Indicadores Cuentas Nuevas</div>
   <button class="sidebar-link active" id="icn-nav-cumplimiento" onclick="icnIrAVista('cumplimiento')">⏱ Cumplimiento Tiempos</button>
+  <button class="sidebar-link" id="icn-nav-solicitudes" onclick="icnIrAVista('solicitudes')">📊 Solicitudes Radicadas</button>
   <button class="sidebar-link" id="icn-nav-parametrizacion" onclick="icnIrAVista('parametrizacion')">⚙ Parametrización</button>
 </aside>
 
@@ -1995,6 +1996,37 @@ html,body{overflow-x:hidden;margin:0}
     </div>
   </div>
   <!-- fin cumplimiento -->
+
+  <!-- ===== SOLICITUDES RADICADAS ICN ===== -->
+  <div id="icn-mod-solicitudes" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+        <div class="card-title" style="margin-bottom:0">Cantidad de Solicitudes Radicadas</div>
+        <button onclick="icnSolCargar()" style="background:var(--azul);color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;cursor:pointer">↻ Actualizar</button>
+      </div>
+      <div id="icn-sol-estado" style="font-size:12px;color:var(--text3);margin-bottom:10px"></div>
+
+      <!-- Gráfico línea+barra por zona -->
+      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Evolución mensual por Zona</div>
+      <div style="position:relative;height:280px;margin-bottom:24px">
+        <canvas id="icn-sol-chart"></canvas>
+      </div>
+
+      <!-- Dos tablas lado a lado -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px" id="icn-sol-tablas-wrap">
+        <!-- Tabla zonas -->
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Zona — último mes</div>
+          <div id="icn-sol-tabla-zona" style="overflow-x:auto"></div>
+        </div>
+        <!-- Tabla tipos -->
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Por Tipo — último mes</div>
+          <div id="icn-sol-tabla-tipo" style="overflow-x:auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ===== PARAMETRIZACIÓN ICN ===== -->
   <div id="icn-mod-parametrizacion" class="hidden">
@@ -10468,6 +10500,186 @@ function toggleSidebarIcn(){
   ov.classList.toggle('hidden', abierto);
 }
 
+// ===== MÓDULO SOLICITUDES RADICADAS =====
+let _icnSolCargado = false;
+let _icnSolChart   = null;
+const _MESES_CORTOS = ['','Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const _ZONA_COLORES = {
+  'Zona Norte':      '#3b82f6',
+  'Zona Sur':        '#10b981',
+  'Zona Centro':     '#f59e0b',
+  'Zona Occidente':  '#8b5cf6',
+};
+const _ZONA_COLOR_DEFAULT = '#6b7280';
+
+async function icnSolCargar(){
+  const estado = document.getElementById('icn-sol-estado');
+  if(estado) estado.textContent = 'Cargando…';
+  try {
+    const r = await apiFetch('/api/cantidad-solicitudes/resumen');
+    _icnSolCargado = true;
+    if(estado) estado.textContent = '';
+    icnSolRender(r);
+  } catch(e){
+    if(estado) estado.textContent = 'Error al cargar: ' + e.message;
+  }
+}
+
+function icnSolRender(data){
+  const { por_zona, por_tipo, por_mes } = data;
+
+  // Meses únicos ordenados
+  const mesesSet = new Set(por_mes.map(r => `${r.anio}-${String(r.mes).padStart(2,'0')}`));
+  const meses = [...mesesSet].sort();
+  const mesLabels = meses.map(m => { const [a, mo] = m.split('-'); return `${_MESES_CORTOS[+mo]} ${a}`; });
+
+  // Último mes disponible
+  const ultimoMes = meses[meses.length - 1] || null;
+  const penultimoMes = meses.length >= 2 ? meses[meses.length - 2] : null;
+
+  // Zonas únicas
+  const zonas = [...new Set(por_zona.map(r => r.zona))].sort();
+
+  // ---- GRÁFICO ----
+  const ctx = document.getElementById('icn-sol-chart');
+  if(ctx){
+    if(_icnSolChart){ _icnSolChart.destroy(); _icnSolChart = null; }
+
+    // Datasets: una serie por zona (barras apiladas) + línea total
+    const datasets = zonas.map(zona => {
+      const color = _ZONA_COLORES[zona] || _ZONA_COLOR_DEFAULT;
+      return {
+        type: 'bar',
+        label: zona,
+        data: meses.map(m => {
+          const [a, mo] = m.split('-');
+          const f = por_zona.find(r => r.anio==+a && r.mes==+mo && r.zona===zona);
+          return f ? f.cantidad : 0;
+        }),
+        backgroundColor: color + 'cc',
+        borderColor: color,
+        borderWidth: 1,
+        stack: 'zonas',
+      };
+    });
+
+    // Línea total
+    datasets.push({
+      type: 'line',
+      label: 'Total',
+      data: meses.map(m => {
+        const [a, mo] = m.split('-');
+        const f = por_mes.find(r => r.anio==+a && r.mes==+mo);
+        return f ? f.cantidad : 0;
+      }),
+      borderColor: '#1e293b',
+      backgroundColor: 'transparent',
+      borderWidth: 2.5,
+      pointRadius: 4,
+      pointBackgroundColor: '#1e293b',
+      tension: 0.3,
+      stack: undefined,
+      datalabels: { display: true, align: 'top', color: '#1e293b', font: { weight: 'bold', size: 11 },
+        formatter: v => v > 0 ? v : '' },
+    });
+
+    _icnSolChart = new Chart(ctx, {
+      data: { labels: mesLabels, datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 14 } },
+          tooltip: { mode: 'index', intersect: false },
+          datalabels: { display: false },
+        },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } },
+          y: { stacked: true, beginAtZero: true, ticks: { font: { size: 11 } } },
+        },
+      },
+    });
+  }
+
+  // ---- TABLAS ----
+  function _varHTML(actual, anterior){
+    if(anterior == null || anterior === 0) return '<td style="text-align:right">--</td><td style="text-align:right">--</td>';
+    const dif = actual - anterior;
+    const pct = (dif / anterior * 100).toFixed(1);
+    const color = dif > 0 ? '#10b981' : dif < 0 ? '#ef476f' : 'var(--text3)';
+    const flecha = dif > 0 ? '▲' : dif < 0 ? '▼' : '–';
+    return `<td style="text-align:right;color:${color};font-weight:700">${flecha} ${Math.abs(dif)}</td>
+            <td style="text-align:right;color:${color};font-weight:700">${flecha} ${Math.abs(pct)}%</td>`;
+  }
+
+  const thSt = 'padding:7px 10px;font-size:11px;font-weight:700;color:var(--text3);background:var(--bg3);white-space:nowrap;text-align:right';
+  const thStL = thSt.replace('text-align:right','text-align:left');
+  const tdSt  = 'padding:6px 10px;font-size:12px;border-top:1px solid var(--border);text-align:right';
+  const tdStL = tdSt.replace('text-align:right','text-align:left');
+
+  // Tabla zonas
+  const tblZona = document.getElementById('icn-sol-tabla-zona');
+  if(tblZona && ultimoMes){
+    const [ua, um] = ultimoMes.split('-');
+    const [pa, pm] = penultimoMes ? penultimoMes.split('-') : [null, null];
+    const mesLbl = `${_MESES_CORTOS[+um]} ${ua}`;
+    let rows = '';
+    let totAct = 0, totAnt = 0;
+    zonas.forEach(zona => {
+      const fA = por_zona.find(r => r.anio==+ua && r.mes==+um && r.zona===zona);
+      const fP = pa ? por_zona.find(r => r.anio==+pa && r.mes==+pm && r.zona===zona) : null;
+      const cant = fA ? fA.cantidad : 0;
+      const cantAnt = fP ? fP.cantidad : null;
+      totAct += cant;
+      if(cantAnt != null) totAnt += cantAnt;
+      rows += `<tr><td style="${tdStL}">${zona}</td><td style="${tdSt};font-weight:700">${cant}</td>${_varHTML(cant, cantAnt)}</tr>`;
+    });
+    rows += `<tr style="font-weight:700;background:var(--bg3)"><td style="${tdStL}">Total</td><td style="${tdSt};font-weight:700">${totAct}</td>${_varHTML(totAct, penultimoMes ? totAnt : null)}</tr>`;
+    tblZona.innerHTML = `<div style="font-size:11px;color:var(--text3);margin-bottom:4px">${mesLbl}</div>
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr>
+          <th style="${thStL}">Zona</th>
+          <th style="${thSt}">Cantidad</th>
+          <th style="${thSt}">Variación</th>
+          <th style="${thSt}">Variación %</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  // Tabla tipos
+  const tblTipo = document.getElementById('icn-sol-tabla-tipo');
+  if(tblTipo && ultimoMes){
+    const [ua, um] = ultimoMes.split('-');
+    const [pa, pm] = penultimoMes ? penultimoMes.split('-') : [null, null];
+    const mesLbl = `${_MESES_CORTOS[+um]} ${ua}`;
+    const tipos = [...new Set(por_tipo.map(r => r.tipo))].sort();
+    let rows = '';
+    let totAct = 0, totAnt = 0;
+    tipos.forEach(tipo => {
+      const fA = por_tipo.find(r => r.anio==+ua && r.mes==+um && r.tipo===tipo);
+      const fP = pa ? por_tipo.find(r => r.anio==+pa && r.mes==+pm && r.tipo===tipo) : null;
+      const cant = fA ? fA.cantidad : 0;
+      const cantAnt = fP ? fP.cantidad : null;
+      if(!cant && !cantAnt) return;
+      totAct += cant;
+      if(cantAnt != null) totAnt += cantAnt;
+      rows += `<tr><td style="${tdStL}">${tipo}</td><td style="${tdSt};font-weight:700">${cant}</td>${_varHTML(cant, cantAnt)}</tr>`;
+    });
+    rows += `<tr style="font-weight:700;background:var(--bg3)"><td style="${tdStL}">Total</td><td style="${tdSt};font-weight:700">${totAct}</td>${_varHTML(totAct, penultimoMes ? totAnt : null)}</tr>`;
+    tblTipo.innerHTML = `<div style="font-size:11px;color:var(--text3);margin-bottom:4px">${mesLbl}</div>
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr>
+          <th style="${thStL}">Tipo</th>
+          <th style="${thSt}">Cantidad</th>
+          <th style="${thSt}">Variación</th>
+          <th style="${thSt}">Variación %</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+}
+// ===== FIN MÓDULO SOLICITUDES RADICADAS =====
+
 function icnIrAVista(vista){
   _icnVista = vista;
   document.querySelectorAll('#icn-sidebar .sidebar-link').forEach(b=>{
@@ -10475,7 +10687,9 @@ function icnIrAVista(vista){
   });
   document.getElementById('icn-mod-cumplimiento')?.classList.toggle('hidden', vista!=='cumplimiento');
   document.getElementById('icn-mod-parametrizacion')?.classList.toggle('hidden', vista!=='parametrizacion');
+  document.getElementById('icn-mod-solicitudes')?.classList.toggle('hidden', vista!=='solicitudes');
   if(vista === 'parametrizacion') icnParamRender();
+  if(vista === 'solicitudes' && !_icnSolCargado) icnSolCargar();
 }
 
 const _ICN_CTR_IDS = ['abt','lbt','pme','prt','agpe','tri','cin','pro'];
