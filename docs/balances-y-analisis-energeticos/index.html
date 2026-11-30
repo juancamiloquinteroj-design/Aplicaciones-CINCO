@@ -10878,14 +10878,16 @@ async function icnInfGenerar(){
   try{
     const res = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/informe`, {
       method: 'POST', headers: {...authHeaders(), 'Content-Type': 'application/json'}, body: JSON.stringify(body),
-    }, AUTH_TIMEOUT_MS);
+    }, 120000);   // el informe arma gráfica y ~16 tablas: tarda varios segundos más el túnel
     if(!res.ok){ const d = await res.json().catch(()=>null); throw new Error((d && d.detail) || 'No se pudo generar el informe.'); }
     const blob = await res.blob();
     const [a, mo] = mes.split('-');
     _expDescargarBlob(blob, `Informe Cuentas Nuevas ${_ICN_MESES_LARGOS[+mo]} ${a}.docx`);
     msg.textContent = 'Informe generado.';
   }catch(e){
-    msg.textContent = 'Error: ' + e.message;
+    msg.textContent = e.name === 'AbortError'
+      ? 'El servidor tardó demasiado en generar el informe. Intente de nuevo en un momento.'
+      : 'Error: ' + e.message;
   }finally{
     btn.disabled = false;
   }
