@@ -2095,9 +2095,10 @@ html,body{overflow-x:hidden;margin:0}
         <span id="icn-ele-periodo" style="font-size:11px;color:var(--text3);margin-left:6px"></span>
         <span id="icn-ele-estado" style="font-size:11px;color:var(--text3);margin-left:8px"></span>
       </div>
+      <div id="icn-ele-resumen" style="font-size:13px;color:var(--text2);background:var(--bg3);border-radius:8px;padding:10px 14px;margin-bottom:12px;line-height:1.5"></div>
       <div id="icn-ele-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:8px"></div>
       <div id="icn-ele-cobertura" style="font-size:11px;color:var(--text3);margin-bottom:16px"></div>
-      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px;text-align:center">Top 15 electricistas por radicados — tiempo promedio de respuesta de los gestores</div>
+      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px;text-align:center">Electricistas que más radican (hasta 15)</div>
       <div style="position:relative;height:380px;margin-bottom:4px"><canvas id="icn-ele-chart"></canvas></div>
       <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:18px">
         Etiqueta: radicados · días hábiles promedio de respuesta · % dentro de meta. Color de la barra:
@@ -10952,7 +10953,20 @@ function icnEleRender(){
       ? `${_icnEleNum(cob.con_electricista)} de ${_icnEleNum(cob.radicados)} radicados del período tienen electricista identificado; los ${_icnEleNum(falt)} restantes aún no aparecen en el reporte de pasos del aplicativo.`
       : '';
   }
-  icnEleRenderChart();
+  const resEl = document.getElementById('icn-ele-resumen');
+  if(resEl){
+    const tipoTxt = document.getElementById('icn-ele-f-tipo')?.selectedOptions[0]?.text || 'Todos';
+    const zonaTxt = document.getElementById('icn-ele-f-zona')?.value || '';
+    const per = d.desde === d.hasta ? d.desde : `${d.desde} a ${d.hasta}`;
+    const filtro = (tipoTxt !== 'Todos' ? ` de ${tipoTxt}` : '') + (zonaTxt ? ` en ${zonaTxt}` : '');
+    resEl.innerHTML = res.electricistas
+      ? `En <b>${per}</b>, <b>${_icnEleNum(res.electricistas)}</b> electricistas radicaron <b>${_icnEleNum(res.radicados)}</b> solicitudes${_icnEleEsc(filtro)}. `
+        + `Los gestores dieron <b>${_icnEleNum(res.respuestas)}</b> respuestas a sus trámites, con un tiempo promedio de <b>${_icnEleNum(res.prom_dias,1)} días hábiles</b> `
+        + `y el <b style="color:${_icnEleColor(res.pct_dentro)}">${_icnEleNum(res.pct_dentro,1)} %</b> dentro de la meta.`
+        + (top ? ` El que más radicó fue <b>${_icnEleEsc(top.nombre)}</b> (${top.radicados} radicados).` : '')
+      : 'No hay radicados con electricista identificado para los filtros seleccionados.';
+  }
+  try{ icnEleRenderChart(); }catch(e){ console.error('icnEleRenderChart', e); }
   icnEleRenderTabla();
 }
 
@@ -10960,7 +10974,10 @@ function icnEleRenderChart(){
   const canvas = document.getElementById('icn-ele-chart');
   if(!canvas) return;
   if(chIcnEle){ chIcnEle.destroy(); chIcnEle = null; }
+  Chart.getChart(canvas)?.destroy();
   const datos = (_icnEleData?.electricistas||[]).filter(e=>e.radicados>0).slice(0,15);
+  const caja = canvas.parentElement;
+  if(caja) caja.style.height = `${Math.max(140, 26 * datos.length + 50)}px`;
   if(!datos.length) return;
   chIcnEle = new Chart(canvas, {
     type:'bar',
