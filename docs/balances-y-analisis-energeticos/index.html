@@ -2085,6 +2085,14 @@ html,body{overflow-x:hidden;margin:0}
           <input id="icn-ele-min" type="number" min="1" value="5" class="form-select" style="width:90px;font-size:12px" oninput="icnEleRender()">
         </div>
         <div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Organizar por</div>
+          <select id="icn-ele-agrupar" class="form-select" style="min-width:160px;font-size:12px" onchange="icnEleCargar()">
+            <option value="">Todos juntos</option>
+            <option value="tipo">Tipo de solicitud</option>
+            <option value="zona">Zona</option>
+          </select>
+        </div>
+        <div>
           <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Ordenar tabla por</div>
           <select id="icn-ele-orden" class="form-select" style="min-width:170px;font-size:12px" onchange="icnEleRenderTabla()">
             <option value="rapido">Respuesta más rápida</option>
@@ -2125,6 +2133,7 @@ html,body{overflow-x:hidden;margin:0}
         Color: <span style="color:#10b981;font-weight:700">■</span> ≥ 80 % dentro de meta ·
         <span style="color:#f59e0b;font-weight:700">■</span> 60 – 80 % · <span style="color:#ef476f;font-weight:700">■</span> &lt; 60 %
       </div>
+      <div id="icn-ele-grupos" style="overflow-x:auto;margin-bottom:18px"></div>
       <div id="icn-ele-tabla" style="overflow-x:auto"></div>
     </div>
   </div>
@@ -10895,6 +10904,7 @@ function icnIrAVista(vista){
 let _icnEleData = null;
 let _icnEleRango = 'ult';
 let _icnEleAbierto = new Set();
+let _icnEleGrupoTodos = new Set();   // grupos en los que se pidió ver todos los electricistas
 let chIcnEleRapido = null, chIcnEleLento = null;
 
 function _icnEleEsc(t){ return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -10933,6 +10943,8 @@ async function icnEleCargar(){
   const tipo = selTipo?.value || '', zona = document.getElementById('icn-ele-f-zona')?.value || '';
   if(tipo) qs.set('tipo', tipo);
   if(zona) qs.set('zona', zona);
+  const agrupar = document.getElementById('icn-ele-agrupar')?.value || '';
+  if(agrupar) qs.set('agrupar', agrupar);
   if(est) est.textContent = 'Cargando…';
   try{
     const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/electricistas?${qs}`, {headers:authHeaders()}, 60000);
@@ -10941,6 +10953,7 @@ async function icnEleCargar(){
     const primera = !_icnEleData;
     _icnEleData = d;
     _icnEleAbierto = new Set();
+    _icnEleGrupoTodos = new Set();
     const selZona = document.getElementById('icn-ele-f-zona');
     if(selZona && selZona.options.length <= 1){
       selZona.innerHTML = '<option value="">Todas</option>' + (d.zonas||[]).map(z=>`<option value="${_icnEleEsc(z)}">${_icnEleEsc(z)}</option>`).join('');
@@ -11001,6 +11014,34 @@ function icnEleRender(){
       : '';
   }
   try{ icnEleRenderCharts(); }catch(e){ console.error('icnEleRenderCharts', e); }
+  icnEleRenderGrupos();
+  icnEleRenderTabla();
+}
+
+function icnEleRenderGrupos(){
+  const cont = document.getElementById('icn-ele-grupos');
+  if(!cont) return;
+  const grupos = _icnEleData?.grupos;
+  if(!grupos || !grupos.length){ cont.innerHTML = ''; return; }
+  const min = _icnEleMin();
+  const titulo = _icnEleData.agrupar === 'zona' ? 'Zona' : 'Tipo de solicitud';
+  const th = (t,a) => `<th style="padding:7px 10px;font-size:11px;color:var(--text3);background:var(--bg3);text-align:${a||'left'};white-space:nowrap">${t}</th>`;
+  const td = (t,a,extra) => `<td style="padding:6px 10px;border-top:1px solid var(--border);font-size:12px;text-align:${a||'left'};${extra||''}">${t}</td>`;
+  const pct = p => `<span style="font-weight:700;color:${_icnEleColor(p)}">${p==null?'—':_icnEleNum(p,1)+' %'}</span>`;
+  const quien = (e, color) => e ? `<b style="color:${color}">${_icnEleEsc(e.nombre)}</b> <span style="color:var(--text3)">(${_icnEleNum(e.prom_dias,1)} d · ${e.respuestas} resp)</span>` : '<span style="color:var(--text3)">—</span>';
+  let html = `<div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">Resumen por ${titulo.toLowerCase()}</div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr>${th(titulo)}${th('Respuestas','right')}${th('Prom. días háb.','right')}${th('Dentro de meta','right')}${th('Le responden más rápido')}${th('Le responden más lento')}</tr></thead><tbody>`;
+  grupos.forEach(g=>{
+    const comp = g.electricistas.filter(e=>e.respuestas >= min && e.prom_dias != null).sort((a,b)=>a.prom_dias-b.prom_dias || b.respuestas-a.respuestas);
+    html += `<tr>${td(`<b>${_icnEleEsc(g.nombre)}</b>`)}${td(_icnEleNum(g.respuestas),'right')}${td(`<b>${_icnEleNum(g.prom_dias,1)}</b>`,'right')}${td(pct(g.pct_dentro),'right')}
+      ${td(quien(comp[0], '#10b981'))}${td(comp.length > 1 ? quien(comp[comp.length-1], '#ef476f') : '<span style="color:var(--text3)">—</span>')}</tr>`;
+  });
+  html += `</tbody></table><div style="font-size:11px;color:var(--text3);margin-top:4px">Más rápido / más lento entre los electricistas con ${min} o más respuestas en ese grupo.</div>`;
+  cont.innerHTML = html;
+}
+
+function icnEleVerTodos(gi){
+  if(_icnEleGrupoTodos.has(gi)) _icnEleGrupoTodos.delete(gi); else _icnEleGrupoTodos.add(gi);
   icnEleRenderTabla();
 }
 
@@ -11053,8 +11094,8 @@ function icnEleRenderCharts(){
   chIcnEleLento  = _icnEleChart('icn-ele-chart-lento', rap.slice(-n).reverse(), prom);
 }
 
-function icnEleToggle(i){
-  if(_icnEleAbierto.has(i)) _icnEleAbierto.delete(i); else _icnEleAbierto.add(i);
+function icnEleToggle(clave){
+  if(_icnEleAbierto.has(clave)) _icnEleAbierto.delete(clave); else _icnEleAbierto.add(clave);
   icnEleRenderTabla();
 }
 
@@ -11064,72 +11105,102 @@ function icnEleRenderTabla(){
   const q = (document.getElementById('icn-ele-buscar')?.value || '').trim().toUpperCase();
   const orden = document.getElementById('icn-ele-orden')?.value || 'rapido';
   const min = _icnEleMin();
-  const todos = (_icnEleData.electricistas||[]).map((e,i)=>({...e, _i:i}));
-  let lista = todos.filter(e=>!q || e.nombre.includes(q));
-  const ocultos = orden === 'radicados' ? 0 : lista.filter(e=>e.respuestas < min || e.prom_dias == null).length;
-  if(orden !== 'radicados') lista = lista.filter(e=>e.respuestas >= min && e.prom_dias != null);
-  if(orden === 'rapido') lista.sort((a,b)=>a.prom_dias-b.prom_dias || b.respuestas-a.respuestas);
-  if(orden === 'lento')  lista.sort((a,b)=>b.prom_dias-a.prom_dias || b.respuestas-a.respuestas);
   const prom = _icnEleData.resumen?.prom_dias;
   const th = (t,a) => `<th style="padding:7px 10px;font-size:11px;color:var(--text3);background:var(--bg3);text-align:${a||'left'};white-space:nowrap">${t}</th>`;
   const td = (t,a,extra) => `<td style="padding:6px 10px;border-top:1px solid var(--border);font-size:12px;text-align:${a||'left'};${extra||''}">${t}</td>`;
   const pct = p => `<span style="font-weight:700;color:${_icnEleColor(p)}">${p==null?'—':_icnEleNum(p,1)+' %'}</span>`;
-  const dias = v => {
+  const dias = (v, ref) => {
     if(v == null) return '—';
-    const c = prom == null ? 'var(--text1)' : v <= prom ? '#10b981' : '#ef476f';
+    const c = ref == null ? 'var(--text1)' : v <= ref ? '#10b981' : '#ef476f';
     return `<span style="font-weight:800;color:${c}">${_icnEleNum(v,1)}</span>`;
   };
-  const MAX = 300;
-  let html = `<table style="width:100%;border-collapse:collapse"><thead><tr>${th('#','center')}${th('Electricista')}${th('Prom. días háb. de respuesta','right')}${th('Respuestas','right')}${th('Dentro de meta','right')}${th('Radicados','right')}${th('Gestores que lo atienden')}</tr></thead><tbody>`;
-  lista.slice(0, MAX).forEach((e, k)=>{
-    const abierto = _icnEleAbierto.has(e._i);
+  // Filtra y ordena una lista de electricistas según buscador, mínimo y orden elegidos
+  const preparar = lista => {
+    let l = lista.filter(e=>!q || e.nombre.includes(q));
+    const ocultos = orden === 'radicados' ? 0 : l.filter(e=>e.respuestas < min || e.prom_dias == null).length;
+    if(orden !== 'radicados') l = l.filter(e=>e.respuestas >= min && e.prom_dias != null);
+    if(orden === 'rapido') l.sort((a,b)=>a.prom_dias-b.prom_dias || b.respuestas-a.respuestas);
+    if(orden === 'lento')  l.sort((a,b)=>b.prom_dias-a.prom_dias || b.respuestas-a.respuestas);
+    return {l, ocultos};
+  };
+  const filas = (lista, pref, ref) => lista.map((e, k)=>{
+    const clave = `${pref}${e.nombre}`;
+    const abierto = _icnEleAbierto.has(clave);
     const resumenG = e.gestores.slice(0,3).map(g=>`${_icnEleEsc(g.nombre)} (${g.respuestas})`).join(', ') + (e.gestores.length>3 ? ` y ${e.gestores.length-3} más` : '');
-    html += `<tr style="cursor:pointer" onclick="icnEleToggle(${e._i})">
+    let h = `<tr style="cursor:pointer" onclick="icnEleToggle('${_icnEleEsc(clave).replace(/'/g,"\\'")}')">
       ${td(k+1,'center','color:var(--text3)')}${td(`${abierto?'▾':'▸'} <b>${_icnEleEsc(e.nombre)}</b>`)}
-      ${td(dias(e.prom_dias),'right')}${td(_icnEleNum(e.respuestas),'right')}${td(pct(e.pct_dentro),'right')}
+      ${td(dias(e.prom_dias, ref),'right')}${td(_icnEleNum(e.respuestas),'right')}${td(pct(e.pct_dentro),'right')}
       ${td(_icnEleNum(e.radicados),'right')}
       ${td(resumenG || '<span style="color:var(--text3)">Sin respuestas en el período</span>','left','font-size:11px;color:var(--text2)')}</tr>`;
     if(abierto && e.gestores.length){
       const gs = e.gestores.slice().sort((a,b)=>a.prom_dias-b.prom_dias || b.respuestas-a.respuestas);
-      html += `<tr><td></td><td colspan="6" style="padding:4px 10px 12px"><table style="border-collapse:collapse;min-width:520px">
+      h += `<tr><td></td><td colspan="6" style="padding:4px 10px 12px"><table style="border-collapse:collapse;min-width:520px">
         <tr>${th('Gestor')}${th('Prom. días háb.','right')}${th('Respuestas','right')}${th('Dentro de meta','right')}</tr>
-        ${gs.map(g=>`<tr>${td(_icnEleEsc(g.nombre))}${td(dias(g.prom_dias),'right')}${td(_icnEleNum(g.respuestas),'right')}${td(pct(g.pct_dentro),'right')}</tr>`).join('')}
+        ${gs.map(g=>`<tr>${td(_icnEleEsc(g.nombre))}${td(dias(g.prom_dias, ref),'right')}${td(_icnEleNum(g.respuestas),'right')}${td(pct(g.pct_dentro),'right')}</tr>`).join('')}
       </table></td></tr>`;
     }
-  });
-  html += '</tbody></table>';
-  const notas = [];
-  if(ocultos) notas.push(`${ocultos} electricistas con menos de ${min} respuestas no se comparan (baje el "Mínimo de respuestas" para verlos).`);
-  if(lista.length > MAX) notas.push(`Se muestran ${MAX} de ${lista.length}; use el buscador o exporte a Excel para ver todos.`);
-  notas.push('Días en verde: por debajo del promedio general; en rojo: por encima.');
-  html += `<div style="font-size:11px;color:var(--text3);margin-top:6px">${notas.join(' ')}</div>`;
-  if(!lista.length) html = `<div style="font-size:12px;color:var(--text3)">Sin electricistas para los filtros seleccionados${ocultos ? ` con ${min} o más respuestas` : ''}.</div>`;
+    return h;
+  }).join('');
+  const cab = `<thead><tr>${th('#','center')}${th('Electricista')}${th('Prom. días háb. de respuesta','right')}${th('Respuestas','right')}${th('Dentro de meta','right')}${th('Radicados','right')}${th('Gestores que lo atienden')}</tr></thead>`;
+  const notaMin = n => n ? `${n} electricistas con menos de ${min} respuestas no se comparan (baje el "Mínimo de respuestas" para verlos). ` : '';
+
+  const grupos = _icnEleData.grupos;
+  let html;
+  if(grupos && grupos.length){
+    const POR_GRUPO = 15;
+    let ocultosTot = 0;
+    html = `<table style="width:100%;border-collapse:collapse">${cab}<tbody>`;
+    grupos.forEach((g, gi)=>{
+      const {l, ocultos} = preparar(g.electricistas);
+      ocultosTot += ocultos;
+      if(!l.length && q) return;
+      const todos = _icnEleGrupoTodos.has(gi);
+      html += `<tr><td colspan="7" style="padding:10px 10px 6px;background:var(--bg3);border-top:2px solid var(--border);font-size:13px">
+        <b>${_icnEleEsc(g.nombre)}</b>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px">${_icnEleNum(g.respuestas)} respuestas · promedio ${_icnEleNum(g.prom_dias,1)} días háb. · ${_icnEleNum(g.pct_dentro,1)} % dentro de meta</span></td></tr>`;
+      html += l.length ? filas(todos ? l : l.slice(0, POR_GRUPO), `${gi}|`, g.prom_dias)
+                       : `<tr>${td('')}${td(`<span style="color:var(--text3)">Ningún electricista con ${min} o más respuestas</span>`)}</tr>`;
+      if(l.length > POR_GRUPO){
+        html += `<tr><td></td><td colspan="6" style="padding:4px 10px 8px"><button class="icn-chip" onclick="icnEleVerTodos(${gi})">${todos ? 'Ver solo los primeros ' + POR_GRUPO : `Ver los ${l.length} electricistas`}</button></td></tr>`;
+      }
+    });
+    html += `</tbody></table><div style="font-size:11px;color:var(--text3);margin-top:6px">${notaMin(ocultosTot)}Días en verde: por debajo del promedio del grupo; en rojo: por encima. Un electricista que trabaja en varios grupos aparece en cada uno con sus números de ese grupo.</div>`;
+  } else {
+    const {l, ocultos} = preparar((_icnEleData.electricistas||[]));
+    const MAX = 300;
+    html = `<table style="width:100%;border-collapse:collapse">${cab}<tbody>${filas(l.slice(0, MAX), '', prom)}</tbody></table>`
+      + `<div style="font-size:11px;color:var(--text3);margin-top:6px">${notaMin(ocultos)}`
+      + (l.length > MAX ? `Se muestran ${MAX} de ${l.length}; use el buscador o exporte a Excel para ver todos. ` : '')
+      + 'Días en verde: por debajo del promedio general; en rojo: por encima.</div>';
+    if(!l.length) html = `<div style="font-size:12px;color:var(--text3)">Sin electricistas para los filtros seleccionados${ocultos ? ` con ${min} o más respuestas` : ''}.</div>`;
+  }
   cont.innerHTML = html;
 }
 
 async function icnEleExportarExcel(){
   if(!_icnEleData) return;
+  const agrupado = !!(_icnEleData.grupos && _icnEleData.grupos.length);
+  const colGrupo = agrupado ? [{header: _icnEleData.agrupar === 'zona' ? 'Zona' : 'Tipo de solicitud', width:34}] : [];
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Electricistas');
-  ws.columns = [
-    {header:'Electricista', key:'e', width:40}, {header:'Prom. días háb. de respuesta', key:'p', width:26},
-    {header:'Respuestas', key:'n', width:12}, {header:'% dentro de meta', key:'c', width:16},
-    {header:'Radicados', key:'r', width:11},
-  ];
+  ws.columns = [...colGrupo, {header:'Electricista', width:40}, {header:'Prom. días háb. de respuesta', width:26},
+    {header:'Respuestas', width:12}, {header:'% dentro de meta', width:16}, {header:'Radicados', width:11}];
   const wg = wb.addWorksheet('Electricista x Gestor');
-  wg.columns = [
-    {header:'Electricista', key:'e', width:40}, {header:'Gestor', key:'g', width:38},
-    {header:'Prom. días háb.', key:'p', width:15}, {header:'Respuestas', key:'n', width:12},
-    {header:'% dentro de meta', key:'c', width:16},
-  ];
-  _icnEleData.electricistas.slice().sort((a,b)=>(a.prom_dias??1e9)-(b.prom_dias??1e9)).forEach(e=>{
-    ws.addRow({e:e.nombre, p:e.prom_dias, n:e.respuestas, c:e.pct_dentro, r:e.radicados});
-    e.gestores.forEach(g=>wg.addRow({e:e.nombre, g:g.nombre, p:g.prom_dias, n:g.respuestas, c:g.pct_dentro}));
+  wg.columns = [...colGrupo, {header:'Electricista', width:40}, {header:'Gestor', width:38},
+    {header:'Prom. días háb.', width:15}, {header:'Respuestas', width:12}, {header:'% dentro de meta', width:16}];
+  const grupos = agrupado ? _icnEleData.grupos : [{nombre:'', electricistas:_icnEleData.electricistas}];
+  grupos.forEach(gr=>{
+    const pre = agrupado ? [gr.nombre] : [];
+    gr.electricistas.slice().sort((a,b)=>(a.prom_dias??1e9)-(b.prom_dias??1e9)).forEach(e=>{
+      ws.addRow([...pre, e.nombre, e.prom_dias, e.respuestas, e.pct_dentro, e.radicados]);
+      e.gestores.forEach(g=>wg.addRow([...pre, e.nombre, g.nombre, g.prom_dias, g.respuestas, g.pct_dentro]));
+    });
   });
   [ws, wg].forEach(h=>h.getRow(1).font = {bold:true});
   const buf = await wb.xlsx.writeBuffer();
   const per = _icnEleData.desde === _icnEleData.hasta ? _icnEleData.desde : `${_icnEleData.desde}_a_${_icnEleData.hasta}`;
-  _expDescargarBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), `Electricistas ${per}.xlsx`);
+  _expDescargarBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+    `Electricistas ${per}${agrupado ? ' por ' + _icnEleData.agrupar : ''}.xlsx`);
 }
 // ===== FIN MÓDULO ELECTRICISTAS =====
 
