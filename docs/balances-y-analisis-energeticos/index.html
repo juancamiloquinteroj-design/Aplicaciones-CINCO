@@ -1841,6 +1841,7 @@ html,body{overflow-x:hidden;margin:0}
   <div class="sidebar-title">Indicadores Cuentas Nuevas</div>
   <button class="sidebar-link active" id="icn-nav-cumplimiento" onclick="icnIrAVista('cumplimiento')">⏱ Cumplimiento Tiempos</button>
   <button class="sidebar-link" id="icn-nav-solicitudes" onclick="icnIrAVista('solicitudes')">📊 Solicitudes Radicadas</button>
+  <button class="sidebar-link" id="icn-nav-electricistas" onclick="icnIrAVista('electricistas')">👷 Electricistas</button>
   <button class="sidebar-link" id="icn-nav-informe" onclick="icnIrAVista('informe')">📄 Informe</button>
   <button class="sidebar-link" id="icn-nav-parametrizacion" onclick="icnIrAVista('parametrizacion')">⚙ Parametrización</button>
 </aside>
@@ -2063,6 +2064,51 @@ html,body{overflow-x:hidden;margin:0}
   </div>
 
   <!-- ===== INFORME ICN ===== -->
+  <div id="icn-mod-electricistas" class="hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:4px">Electricistas — radicados y tiempos de respuesta de los gestores</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:12px">
+        Electricistas que más radican en el período y cómo les responden los gestores: tiempo promedio de respuesta,
+        cumplimiento frente a la meta de cada paso y qué gestores los atienden. Haga clic en un electricista para ver sus gestores.
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Tipo</div>
+          <select id="icn-ele-f-tipo" class="form-select" style="min-width:240px;font-size:12px" onchange="icnEleCargar()"><option value="">Todos</option></select>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Zona</div>
+          <select id="icn-ele-f-zona" class="form-select" style="min-width:160px;font-size:12px" onchange="icnEleCargar()"><option value="">Todas</option></select>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Buscar electricista</div>
+          <input id="icn-ele-buscar" class="form-select" style="min-width:220px;font-size:12px" placeholder="Nombre…" oninput="icnEleRenderTabla()">
+        </div>
+        <button onclick="icnEleExportarExcel()" class="icn-chip" title="Exportar a Excel">📊 Excel</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+        <span style="font-size:11px;color:var(--text3)">Período:</span>
+        <button id="icn-ele-chip-ult" class="icn-chip active" onclick="icnEleSetRango('ult')">Último mes</button>
+        <button id="icn-ele-chip-6m" class="icn-chip" onclick="icnEleSetRango('6m')">6M</button>
+        <button id="icn-ele-chip-1a" class="icn-chip" onclick="icnEleSetRango('1a')">1A</button>
+        <button id="icn-ele-chip-todo" class="icn-chip" onclick="icnEleSetRango('todo')">Todo</button>
+        <span id="icn-ele-periodo" style="font-size:11px;color:var(--text3);margin-left:6px"></span>
+        <span id="icn-ele-estado" style="font-size:11px;color:var(--text3);margin-left:8px"></span>
+      </div>
+      <div id="icn-ele-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:8px"></div>
+      <div id="icn-ele-cobertura" style="font-size:11px;color:var(--text3);margin-bottom:16px"></div>
+      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px;text-align:center">Top 15 electricistas por radicados — tiempo promedio de respuesta de los gestores</div>
+      <div style="position:relative;height:380px;margin-bottom:4px"><canvas id="icn-ele-chart"></canvas></div>
+      <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:18px">
+        Etiqueta: radicados · días hábiles promedio de respuesta · % dentro de meta. Color de la barra:
+        <span style="color:#10b981;font-weight:700">■</span> ≥ 80 % dentro de meta ·
+        <span style="color:#f59e0b;font-weight:700">■</span> 60 – 80 % ·
+        <span style="color:#ef476f;font-weight:700">■</span> &lt; 60 %
+      </div>
+      <div id="icn-ele-tabla" style="overflow-x:auto"></div>
+    </div>
+  </div>
+
   <div id="icn-mod-informe" class="hidden">
     <div class="card" style="margin-bottom:16px">
       <div class="card-title" style="margin-bottom:4px">Informe técnico — Cuentas Nuevas</div>
@@ -10817,10 +10863,192 @@ function icnIrAVista(vista){
   document.getElementById('icn-mod-parametrizacion')?.classList.toggle('hidden', vista!=='parametrizacion');
   document.getElementById('icn-mod-solicitudes')?.classList.toggle('hidden', vista!=='solicitudes');
   document.getElementById('icn-mod-informe')?.classList.toggle('hidden', vista!=='informe');
+  document.getElementById('icn-mod-electricistas')?.classList.toggle('hidden', vista!=='electricistas');
+  if(vista === 'electricistas' && !_icnEleData) icnEleCargar();
   if(vista === 'parametrizacion') icnParamRender();
   if(vista === 'solicitudes' && !_icnSolCargado) icnSolCargar();
   if(vista === 'informe') icnInfIniciar();
 }
+
+// ===== MÓDULO ELECTRICISTAS =====
+let _icnEleData = null;
+let _icnEleRango = 'ult';
+let _icnEleAbierto = new Set();
+let chIcnEle = null;
+
+function _icnEleEsc(t){ return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _icnEleNum(v, dec){ return v == null ? '—' : Number(v).toLocaleString('es-CO', {minimumFractionDigits:dec||0, maximumFractionDigits:dec||0}); }
+function _icnEleColor(p){ return p == null ? 'var(--text3)' : p >= 80 ? '#10b981' : p >= 60 ? '#f59e0b' : '#ef476f'; }
+
+function _icnElePeriodo(){
+  const ms = _icnEleData?.meses || [];
+  if(!ms.length) return {};
+  const ult = ms[ms.length-1];
+  const n = {ult:1, '6m':6, '1a':12, todo:ms.length}[_icnEleRango] || 1;
+  return {desde: ms[Math.max(0, ms.length-n)], hasta: ult};
+}
+
+function icnEleSetRango(r){
+  _icnEleRango = r;
+  ['ult','6m','1a','todo'].forEach(k=>document.getElementById(`icn-ele-chip-${k}`)?.classList.toggle('active', k===r));
+  icnEleCargar();
+}
+
+async function icnEleCargar(){
+  const est = document.getElementById('icn-ele-estado');
+  const selTipo = document.getElementById('icn-ele-f-tipo');
+  if(selTipo && selTipo.options.length <= 1){
+    selTipo.innerHTML = '<option value="">Todos</option>' + _ICN_PARAM_TIPOS.map(t=>`<option value="${t.slug}">${t.label}</option>`).join('');
+  }
+  const qs = new URLSearchParams();
+  const per = _icnElePeriodo();
+  if(per.desde){ qs.set('desde', per.desde); qs.set('hasta', per.hasta); }
+  const tipo = selTipo?.value || '', zona = document.getElementById('icn-ele-f-zona')?.value || '';
+  if(tipo) qs.set('tipo', tipo);
+  if(zona) qs.set('zona', zona);
+  if(est) est.textContent = 'Cargando…';
+  try{
+    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/electricistas?${qs}`, {headers:authHeaders()}, 60000);
+    if(!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    const primera = !_icnEleData;
+    _icnEleData = d;
+    _icnEleAbierto = new Set();
+    const selZona = document.getElementById('icn-ele-f-zona');
+    if(selZona && selZona.options.length <= 1){
+      selZona.innerHTML = '<option value="">Todas</option>' + (d.zonas||[]).map(z=>`<option value="${_icnEleEsc(z)}">${_icnEleEsc(z)}</option>`).join('');
+    }
+    if(est) est.textContent = '';
+    // La primera carga no sabe qué meses existen: con ellos ya se puede aplicar el rango elegido
+    if(primera && _icnEleRango !== 'ult'){ icnEleCargar(); return; }
+    icnEleRender();
+  }catch(e){
+    if(est) est.textContent = 'No se pudieron cargar los datos: ' + e.message;
+  }
+}
+
+function icnEleRender(){
+  const d = _icnEleData;
+  if(!d) return;
+  const lbl = document.getElementById('icn-ele-periodo');
+  if(lbl) lbl.textContent = d.desde ? (d.desde === d.hasta ? d.desde : `${d.desde} → ${d.hasta}`) : '';
+  const res = d.resumen || {}, cob = d.cobertura || {};
+  const card = (titulo, valor, sub, color) => `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 14px">
+      <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.3px">${titulo}</div>
+      <div style="font-size:22px;font-weight:800;color:${color||'var(--text1)'};line-height:1.2">${valor}</div>
+      <div style="font-size:11px;color:var(--text3)">${sub}</div></div>`;
+  const top = (d.electricistas||[])[0];
+  document.getElementById('icn-ele-kpis').innerHTML =
+    card('Electricistas que radicaron', _icnEleNum(res.electricistas), 'en el período') +
+    card('Radicados', _icnEleNum(res.radicados), 'con electricista identificado') +
+    card('Respuestas de gestores', _icnEleNum(res.respuestas), 'pasos atendidos en el período') +
+    card('Tiempo promedio', `${_icnEleNum(res.prom_dias,1)} <span style="font-size:12px;font-weight:600">días háb.</span>`, 'de respuesta de los gestores') +
+    card('Dentro de meta', res.pct_dentro == null ? '—' : `${_icnEleNum(res.pct_dentro,1)} %`, 'según la meta de cada paso', _icnEleColor(res.pct_dentro)) +
+    card('Mayor volumen', top ? `<span style="font-size:13px">${_icnEleEsc(top.nombre)}</span>` : '—', top ? `${top.radicados} radicados` : '');
+  const cobEl = document.getElementById('icn-ele-cobertura');
+  if(cobEl){
+    const falt = (cob.radicados||0) - (cob.con_electricista||0);
+    cobEl.textContent = falt > 0
+      ? `${_icnEleNum(cob.con_electricista)} de ${_icnEleNum(cob.radicados)} radicados del período tienen electricista identificado; los ${_icnEleNum(falt)} restantes aún no aparecen en el reporte de pasos del aplicativo.`
+      : '';
+  }
+  icnEleRenderChart();
+  icnEleRenderTabla();
+}
+
+function icnEleRenderChart(){
+  const canvas = document.getElementById('icn-ele-chart');
+  if(!canvas) return;
+  if(chIcnEle){ chIcnEle.destroy(); chIcnEle = null; }
+  const datos = (_icnEleData?.electricistas||[]).filter(e=>e.radicados>0).slice(0,15);
+  if(!datos.length) return;
+  chIcnEle = new Chart(canvas, {
+    type:'bar',
+    data:{
+      labels: datos.map(e=>e.nombre),
+      datasets:[{label:'Radicados', data: datos.map(e=>e.radicados),
+        backgroundColor: datos.map(e=>_icnEleColor(e.pct_dentro)), borderRadius:3}],
+    },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false,
+      layout:{padding:{right:120}},
+      plugins:{
+        legend:{display:false},
+        tooltip:{callbacks:{label: ctx=>{
+          const e = datos[ctx.dataIndex];
+          return [`Radicados: ${e.radicados}`, `Respuestas: ${e.respuestas}`,
+                  `Promedio: ${_icnEleNum(e.prom_dias,1)} días háb.`, `Dentro de meta: ${_icnEleNum(e.pct_dentro,1)} %`];
+        }}},
+        datalabels:{anchor:'end', align:'end', color:'#555', font:{size:11, weight:'bold'},
+          formatter:(v,ctx)=>{ const e = datos[ctx.dataIndex]; return `${v} · ${_icnEleNum(e.prom_dias,1)} d · ${_icnEleNum(e.pct_dentro,0)}%`; }},
+      },
+      scales:{x:{beginAtZero:true, ticks:{font:{size:10}}, grid:{color:'rgba(128,128,128,.1)'}},
+              y:{ticks:{font:{size:10}, autoSkip:false}}},
+    },
+  });
+}
+
+function icnEleToggle(i){
+  if(_icnEleAbierto.has(i)) _icnEleAbierto.delete(i); else _icnEleAbierto.add(i);
+  icnEleRenderTabla();
+}
+
+function icnEleRenderTabla(){
+  const cont = document.getElementById('icn-ele-tabla');
+  if(!cont || !_icnEleData) return;
+  const q = (document.getElementById('icn-ele-buscar')?.value || '').trim().toUpperCase();
+  const lista = (_icnEleData.electricistas||[]).map((e,i)=>({...e, _i:i})).filter(e=>!q || e.nombre.includes(q));
+  const th = (t,a) => `<th style="padding:7px 10px;font-size:11px;color:var(--text3);background:var(--bg3);text-align:${a||'left'};white-space:nowrap">${t}</th>`;
+  const td = (t,a,extra) => `<td style="padding:6px 10px;border-top:1px solid var(--border);font-size:12px;text-align:${a||'left'};${extra||''}">${t}</td>`;
+  const pct = p => `<span style="font-weight:700;color:${_icnEleColor(p)}">${p==null?'—':_icnEleNum(p,1)+' %'}</span>`;
+  const MAX = 300;
+  let html = `<table style="width:100%;border-collapse:collapse"><thead><tr>${th('#','center')}${th('Electricista')}${th('Radicados','right')}${th('Respuestas','right')}${th('Prom. días háb.','right')}${th('Dentro de meta','right')}${th('Gestores que lo atienden')}</tr></thead><tbody>`;
+  lista.slice(0, MAX).forEach((e, k)=>{
+    const abierto = _icnEleAbierto.has(e._i);
+    const resumenG = e.gestores.slice(0,3).map(g=>`${_icnEleEsc(g.nombre)} (${g.respuestas})`).join(', ') + (e.gestores.length>3 ? ` y ${e.gestores.length-3} más` : '');
+    html += `<tr style="cursor:pointer" onclick="icnEleToggle(${e._i})">
+      ${td(k+1,'center','color:var(--text3)')}${td(`${abierto?'▾':'▸'} <b>${_icnEleEsc(e.nombre)}</b>`)}
+      ${td(_icnEleNum(e.radicados),'right','font-weight:700')}${td(_icnEleNum(e.respuestas),'right')}
+      ${td(_icnEleNum(e.prom_dias,1),'right')}${td(pct(e.pct_dentro),'right')}
+      ${td(resumenG || '<span style="color:var(--text3)">Sin respuestas en el período</span>','left','font-size:11px;color:var(--text2)')}</tr>`;
+    if(abierto && e.gestores.length){
+      html += `<tr><td></td><td colspan="6" style="padding:4px 10px 12px"><table style="border-collapse:collapse;min-width:520px">
+        <tr>${th('Gestor')}${th('Respuestas','right')}${th('Prom. días háb.','right')}${th('Dentro de meta','right')}</tr>
+        ${e.gestores.map(g=>`<tr>${td(_icnEleEsc(g.nombre))}${td(_icnEleNum(g.respuestas),'right')}${td(_icnEleNum(g.prom_dias,1),'right')}${td(pct(g.pct_dentro),'right')}</tr>`).join('')}
+      </table></td></tr>`;
+    }
+  });
+  html += '</tbody></table>';
+  if(lista.length > MAX) html += `<div style="font-size:11px;color:var(--text3);margin-top:6px">Se muestran ${MAX} de ${lista.length} electricistas; use el buscador o exporte a Excel para ver todos.</div>`;
+  if(!lista.length) html = '<div style="font-size:12px;color:var(--text3)">Sin electricistas para los filtros seleccionados.</div>';
+  cont.innerHTML = html;
+}
+
+async function icnEleExportarExcel(){
+  if(!_icnEleData) return;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Electricistas');
+  ws.columns = [
+    {header:'Electricista', key:'e', width:40}, {header:'Radicados', key:'r', width:11},
+    {header:'Respuestas', key:'n', width:12}, {header:'Prom. días háb.', key:'p', width:15},
+    {header:'% dentro de meta', key:'c', width:16},
+  ];
+  const wg = wb.addWorksheet('Electricista x Gestor');
+  wg.columns = [
+    {header:'Electricista', key:'e', width:40}, {header:'Gestor', key:'g', width:38},
+    {header:'Respuestas', key:'n', width:12}, {header:'Prom. días háb.', key:'p', width:15},
+    {header:'% dentro de meta', key:'c', width:16},
+  ];
+  _icnEleData.electricistas.forEach(e=>{
+    ws.addRow({e:e.nombre, r:e.radicados, n:e.respuestas, p:e.prom_dias, c:e.pct_dentro});
+    e.gestores.forEach(g=>wg.addRow({e:e.nombre, g:g.nombre, n:g.respuestas, p:g.prom_dias, c:g.pct_dentro}));
+  });
+  [ws, wg].forEach(h=>h.getRow(1).font = {bold:true});
+  const buf = await wb.xlsx.writeBuffer();
+  const per = _icnEleData.desde === _icnEleData.hasta ? _icnEleData.desde : `${_icnEleData.desde}_a_${_icnEleData.hasta}`;
+  _expDescargarBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), `Electricistas ${per}.xlsx`);
+}
+// ===== FIN MÓDULO ELECTRICISTAS =====
 
 // ===== MÓDULO INFORME =====
 const _ICN_INF_CAMPOS = ['cliente','codigo','version','elaboro-nombre','elaboro-cargo','reviso-nombre','reviso-cargo','aprobo-nombre','direccion','telefono'];
