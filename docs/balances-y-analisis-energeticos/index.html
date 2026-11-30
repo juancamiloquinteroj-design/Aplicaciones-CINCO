@@ -11223,7 +11223,7 @@ function icnPasoAplicarPeriodo(){
     .then(d=>{
       _icnAbtDatosPaso = d.pasos || [];
       icnAbtRenderPorPaso();
-    }).catch(()=>{});
+    }).catch(e=>console.warn('icn por-paso (mes)', e));
 }
 
 function _icnActualizarEtiquetaPaso(mes){
@@ -11531,7 +11531,10 @@ function icnAbtRenderMensual(){
   });
 }
 
-let _icnPasoRetry = 0;
+// La gráfica por paso no se puede dibujar con el recuadro oculto (ancho 0): queda pendiente y un
+// ResizeObserver la dibuja en cuanto el recuadro vuelve a ser visible.
+let _icnPasoPendiente = false;
+let _icnPasoRO = null;
 function icnAbtRenderPorPaso(){
   const canvas = document.getElementById('ch-icn-abt-paso');
   if(!canvas) return;
@@ -11551,10 +11554,16 @@ function icnAbtRenderPorPaso(){
   }
 
   if(canvas.clientWidth === 0){
-    if(_icnPasoRetry < 10){ _icnPasoRetry++; setTimeout(icnAbtRenderPorPaso, 80); }
+    _icnPasoPendiente = true;
+    if(!_icnPasoRO && window.ResizeObserver && wrap){
+      _icnPasoRO = new ResizeObserver(()=>{
+        if(_icnPasoPendiente && canvas.clientWidth > 0){ _icnPasoPendiente = false; icnAbtRenderPorPaso(); }
+      });
+      _icnPasoRO.observe(wrap);
+    }
     return;
   }
-  _icnPasoRetry = 0;
+  _icnPasoPendiente = false;
 
   // Orden de pasos por tipo — índice 0 = arriba de la gráfica, último = abajo
   const _PASO_ORDEN_TIPO = {
