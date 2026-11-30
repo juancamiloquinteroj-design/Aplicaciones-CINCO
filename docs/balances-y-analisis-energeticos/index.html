@@ -12147,9 +12147,16 @@ const _ICN_PARAM_TIPOS = [
   {slug:'pro',  label:'Provisional de Obra'},
 ];
 
-function icnParamRender(){
+async function icnParamRender(){
   const tbody = document.getElementById('icn-param-tbody');
   if(!tbody) return;
+  // Releer del servidor: muestra lo realmente guardado (también lo que cambió otro usuario)
+  await cargarConfigApp();
+  const msgP = document.getElementById('icn-param-msg');
+  if(msgP){
+    msgP.textContent = APP_CONFIG_OK ? '' : 'No se pudo leer la configuración guardada. Recargue la página antes de guardar.';
+    msgP.style.color = '#ef476f';
+  }
   const td = (content, align='left')=>`<td style="padding:8px 12px;border-top:1px solid var(--border);text-align:${align}">${content}</td>`;
   tbody.innerHTML = _ICN_PARAM_TIPOS.map(t=>{
     const reg  = configGet(`cn_meta_reg_${t.slug}`,  '');
@@ -12203,14 +12210,25 @@ async function _icnParamCargarPasos(){
 
 async function icnParamGuardar(){
   const msg = document.getElementById('icn-param-msg');
-  if(msg) msg.textContent = 'Guardando…';
+  // Sin la configuración real en pantalla, guardar borraría lo que hay en el servidor
+  if(!APP_CONFIG_OK){
+    if(msg){ msg.textContent = 'No se pudo leer la configuración guardada. Recargue la página antes de guardar.'; msg.style.color = '#ef476f'; }
+    return;
+  }
+  if(msg){ msg.textContent = 'Guardando…'; msg.style.color = 'var(--text3)'; }
   let ok = true;
+  // Solo se envía lo que cambió frente a lo guardado
+  const guardarSiCambio = async (clave, valor)=>{
+    const actual = configGet(clave, null);
+    if((actual == null ? null : String(actual)) === (valor == null ? null : String(valor))) return true;
+    return configSet(clave, valor);
+  };
   // Guardar meta por tipo (regulatoria + institucional)
   for(const t of _ICN_PARAM_TIPOS){
     const reg  = document.getElementById(`icn-param-reg-${t.slug}`)?.value  || '';
     const inst = document.getElementById(`icn-param-inst-${t.slug}`)?.value || '';
-    const r1 = await configSet(`cn_meta_reg_${t.slug}`,  reg  || null);
-    const r2 = await configSet(`cn_meta_inst_${t.slug}`, inst || null);
+    const r1 = await guardarSiCambio(`cn_meta_reg_${t.slug}`,  reg  || null);
+    const r2 = await guardarSiCambio(`cn_meta_inst_${t.slug}`, inst || null);
     if(!r1 || !r2) ok = false;
   }
   // Guardar meta por paso de todos los tipos (JSON {paso: dias} por tipo)
@@ -12225,6 +12243,11 @@ async function icnParamGuardar(){
     });
     for(const t of _ICN_PARAM_TIPOS){
       const obj = porTipo[t.slug];
+      let antes = {};
+      try{ antes = JSON.parse(configGet(`cn_meta_paso_${t.slug}`, '{}') || '{}'); }catch(e){}
+      const iguales = Object.keys(obj).length === Object.keys(antes).length
+        && Object.keys(obj).every(k=>Number(antes[k]) === obj[k]);
+      if(iguales) continue;
       const r3 = await configSet(`cn_meta_paso_${t.slug}`, Object.keys(obj).length ? JSON.stringify(obj) : null);
       if(!r3) ok = false;
     }
@@ -12917,12 +12940,15 @@ async function cargarZonaColoresPersonalizados(){
    requiereEditor() la bloquea del lado del cliente y el backend además
    devuelve 403 si el rol es 'visualizador' (Depends(requiere_editor)). ---- */
 let APP_CONFIG = {};
+let APP_CONFIG_OK = false;   // false = la última lectura falló: lo que hay en memoria NO es lo guardado
 
 async function cargarConfigApp(){
   try{
     APP_CONFIG = DEMO ? {} : await apiGet('/api/config-app');
+    APP_CONFIG_OK = true;
   }catch(e){
     APP_CONFIG = {};  // si falla, cada campo cae a su valor por defecto -- no es bloqueante
+    APP_CONFIG_OK = false;
   }
 }
 
