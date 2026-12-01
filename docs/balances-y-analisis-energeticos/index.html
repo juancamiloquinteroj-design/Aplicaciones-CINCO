@@ -2124,6 +2124,11 @@ html,body{overflow-x:hidden;margin:0}
       <div id="icn-ele-resumen" style="font-size:13px;color:var(--text2);background:var(--bg3);border-radius:8px;padding:10px 14px;margin-bottom:12px;line-height:1.5"></div>
       <div id="icn-ele-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:8px"></div>
       <div id="icn-ele-cobertura" style="font-size:11px;color:var(--text3);margin-bottom:16px"></div>
+      <div style="margin-bottom:16px">
+        <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px;text-align:center">📊 Respuestas recibidas en el período</div>
+        <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:6px">Total de pasos con fecha de respuesta registrada (todos, con o sin tiempo calculado). Top 20 por volumen.</div>
+        <div style="position:relative;height:340px"><canvas id="icn-ele-chart-volumen"></canvas></div>
+      </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-bottom:4px">
         <div>
           <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;text-align:center">⚡ Les responden más rápido</div>
@@ -10916,7 +10921,7 @@ let _icnEleData = null;
 let _icnEleRango = 'ult';
 let _icnEleAbierto = new Set();
 let _icnEleGrupoTodos = new Set();   // grupos en los que se pidió ver todos los electricistas
-let chIcnEleRapido = null, chIcnEleLento = null, chIcnEleScatter = null;
+let chIcnEleRapido = null, chIcnEleLento = null, chIcnEleScatter = null, chIcnEleVol = null;
 
 function _icnEleEsc(t){ return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _icnEleNum(v, dec){ return v == null ? '—' : Number(v).toLocaleString('es-CO', {minimumFractionDigits:dec||0, maximumFractionDigits:dec||0}); }
@@ -11131,9 +11136,70 @@ function icnEleRenderCharts(){
   const rap = _icnEleRapidos();
   const prom = _icnEleData?.resumen?.prom_dias;
   const n = Math.min(10, Math.ceil(rap.length / 2));
-  chIcnEleRapido = _icnEleChart('icn-ele-chart-rapido', rap.slice(0, n), prom);
-  chIcnEleLento  = _icnEleChart('icn-ele-chart-lento', rap.slice(-n).reverse(), prom);
+  chIcnEleVol     = _icnEleChartVolumen('icn-ele-chart-volumen');
+  chIcnEleRapido  = _icnEleChart('icn-ele-chart-rapido', rap.slice(0, n), prom);
+  chIcnEleLento   = _icnEleChart('icn-ele-chart-lento', rap.slice(-n).reverse(), prom);
   chIcnEleScatter = _icnEleScatter('icn-ele-chart-scatter', prom);
+}
+
+function _icnEleChartVolumen(canvasId){
+  const canvas = document.getElementById(canvasId);
+  if(!canvas) return null;
+  Chart.getChart(canvas)?.destroy();
+  const lista = (_icnEleData?.electricistas||[])
+    .filter(e => (e.resp_total || 0) > 0)
+    .sort((a,b) => (b.resp_total||0) - (a.resp_total||0))
+    .slice(0, 20);
+  if(!lista.length){
+    _icnEleSinDatos(canvasId, 'Sin respuestas registradas en este período.');
+    return null;
+  }
+  _icnEleConDatos(canvasId);
+  return new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: lista.map(e => e.nombre),
+      datasets: [{
+        label: 'Respuestas totales',
+        data: lista.map(e => e.resp_total || 0),
+        backgroundColor: lista.map(e => _icnEleColor(e.pct_dentro) + 'bb'),
+        borderColor:     lista.map(e => _icnEleColor(e.pct_dentro)),
+        borderWidth: 1, borderRadius: 3,
+      }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      layout: { padding: { right: 60, top: 8 } },
+      scales: {
+        x: { ticks: { font: { size: 10 } }, grid: { color: 'rgba(128,128,128,0.15)' },
+             title: { display: true, text: 'Respuestas recibidas', font: { size: 10 } } },
+        y: { ticks: { font: { size: 10 } } }
+      },
+      plugins: {
+        legend: { display: false },
+        datalabels: {
+          anchor: 'end', align: 'right', font: { size: 9 },
+          color: ctx => _icnEleColor(lista[ctx.dataIndex]?.pct_dentro),
+          formatter: (v, ctx) => {
+            const e = lista[ctx.dataIndex];
+            const t = e?.respuestas || 0;
+            return t > 0 ? `${v} (${t} c/t)` : String(v);
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: item => {
+              const e = lista[item.dataIndex];
+              const lines = [`Respuestas totales: ${_icnEleNum(e.resp_total)}`];
+              if(e.respuestas > 0) lines.push(`Con tiempo calculado: ${_icnEleNum(e.respuestas)} · prom. ${_icnEleNum(e.prom_dias,1)} d`);
+              lines.push(`Radicados: ${_icnEleNum(e.radicados)}`);
+              return lines;
+            }
+          }
+        }
+      }
+    }
+  });
 }
 
 function _icnEleScatter(canvasId, promGeneral){
