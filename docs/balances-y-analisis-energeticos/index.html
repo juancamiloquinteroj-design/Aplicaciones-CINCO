@@ -11273,21 +11273,33 @@ function icnEleRenderTabla(){
     if(orden === 'lento')  l.sort((a,b)=>b.prom_dias-a.prom_dias || b.respuestas-a.respuestas);
     return {l, ocultos};
   };
+  const bar = p => {
+    if(p == null) return '';
+    const c = _icnEleColor(p);
+    return `<div style="display:inline-block;width:60px;height:6px;background:var(--border);border-radius:3px;vertical-align:middle;margin-left:6px"><div style="width:${Math.min(p,100)}%;height:100%;background:${c};border-radius:3px"></div></div>`;
+  };
   const filas = (lista, pref, ref) => lista.map((e, k)=>{
     const clave = `${pref}${e.nombre}`;
     const abierto = _icnEleAbierto.has(clave);
-    const resumenG = e.gestores.slice(0,3).map(g=>`${_icnEleEsc(g.nombre)} (${g.respuestas})`).join(', ') + (e.gestores.length>3 ? ` y ${e.gestores.length-3} más` : '');
-    let h = `<tr style="cursor:pointer" onclick="icnEleToggle('${_icnEleEsc(clave).replace(/'/g,"\\'")}')">
-      ${td(k+1,'center','color:var(--text3)')}${td(`${abierto?'▾':'▸'} <b>${_icnEleEsc(e.nombre)}</b>`)}
-      ${td(dias(e.prom_dias, ref),'right')}${td(_icnEleNum(e.respuestas),'right')}${td(pct(e.pct_dentro),'right')}
-      ${td(pref && _icnEleData.agrupar === 'paso' ? '—' : _icnEleNum(e.radicados),'right')}
-      ${td(resumenG || '<span style="color:var(--text3)">Sin respuestas en el período</span>','left','font-size:11px;color:var(--text2)')}</tr>`;
+    const nGest = e.gestores.length;
+    const gestBadge = nGest ? `<span style="font-size:10px;color:var(--text3);margin-left:7px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:1px 7px">${nGest} gestor${nGest>1?'es':''}</span>` : '';
+    const radBadge = (e.radicados && !(pref && _icnEleData.agrupar==='paso')) ? `<span style="font-size:10px;color:var(--text3);margin-left:5px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:1px 7px">${e.radicados} rad.</span>` : '';
+    let h = `<tr style="cursor:pointer;transition:background .12s" onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''" onclick="icnEleToggle('${_icnEleEsc(clave).replace(/'/g,"\\'")}')">
+      <td style="padding:9px 8px;border-top:1px solid var(--border);font-size:11px;color:var(--text3);text-align:center;width:32px">${k+1}</td>
+      <td style="padding:9px 12px;border-top:1px solid var(--border);font-size:12px">
+        <span style="font-size:11px;color:var(--text3);margin-right:5px">${abierto?'▾':'▸'}</span>
+        <b>${_icnEleEsc(e.nombre)}</b>${gestBadge}${radBadge}
+      </td>
+      <td style="padding:9px 12px;border-top:1px solid var(--border);font-size:13px;text-align:right;white-space:nowrap">${dias(e.prom_dias, ref)}</td>
+      <td style="padding:9px 12px;border-top:1px solid var(--border);font-size:12px;text-align:right">${_icnEleNum(e.respuestas)}</td>
+      <td style="padding:9px 12px;border-top:1px solid var(--border);text-align:right;white-space:nowrap">${pct(e.pct_dentro)}${bar(e.pct_dentro)}</td>
+    </tr>`;
     if(abierto){
       let inner = '';
       if(e.gestores.length){
         const gs = e.gestores.slice().sort((a,b)=>a.prom_dias-b.prom_dias || b.respuestas-a.respuestas);
-        inner += `<div style="margin-bottom:10px"><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px">Gestores que lo atendieron</div>
-          <table style="border-collapse:collapse;min-width:520px">
+        inner += `<div style="margin-bottom:12px"><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px">Gestores que lo atendieron</div>
+          <table style="border-collapse:collapse;min-width:460px">
             <tr>${th('Gestor')}${th('Prom. días háb.','right')}${th('Respuestas','right')}${th('Dentro de meta','right')}</tr>
             ${gs.map(g=>`<tr>${td(_icnEleEsc(g.nombre))}${td(dias(g.prom_dias, ref),'right')}${td(_icnEleNum(g.respuestas),'right')}${td(pct(g.pct_dentro),'right')}</tr>`).join('')}
           </table></div>`;
@@ -11295,13 +11307,13 @@ function icnEleRenderTabla(){
       const rl = e.radicados_lista || [];
       if(rl.length){
         const chips = rl.map(r=>`<span style="display:inline-block;background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:1px 7px;font-size:11px;font-family:monospace;cursor:pointer;user-select:all" title="Clic para copiar" onclick="navigator.clipboard?.writeText('${r}');this.style.background='#10b98133'">${_icnEleEsc(r)}</span>`).join(' ');
-        inner += `<div><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px">Radicados del período (${rl.length}) — clic en uno para copiarlo</div><div style="line-height:1.9">${chips}</div></div>`;
+        inner += `<div><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px">Radicados del período (${rl.length}) — clic en uno para copiarlo</div><div style="line-height:2">${chips}</div></div>`;
       }
-      if(inner) h += `<tr><td></td><td colspan="6" style="padding:4px 10px 14px">${inner}</td></tr>`;
+      if(inner) h += `<tr><td></td><td colspan="4" style="padding:6px 14px 16px;background:var(--bg2)">${inner}</td></tr>`;
     }
     return h;
   }).join('');
-  const cab = `<thead><tr>${th('#','center')}${th('Electricista')}${th('Prom. días háb. de respuesta','right')}${th('Respuestas','right')}${th('Dentro de meta','right')}${th('Radicados','right')}${th('Gestores que lo atienden')}</tr></thead>`;
+  const cab = `<thead><tr>${th('#','center')}${th('Electricista')}${th('Prom. días háb.','right')}${th('Respuestas','right')}${th('% dentro de meta','right')}</tr></thead>`;
   const notaMin = n => n && min > 1 ? `${n} electricistas con menos de ${min} respuestas están ocultos (suba el filtro o bájelo a 1 para verlos todos). ` : '';
 
   const grupos = _icnEleData.grupos;
@@ -11315,13 +11327,13 @@ function icnEleRenderTabla(){
       ocultosTot += ocultos;
       if(!l.length && q) return;
       const todos = _icnEleGrupoTodos.has(gi);
-      html += `<tr><td colspan="7" style="padding:10px 10px 6px;background:var(--bg3);border-top:2px solid var(--border);font-size:13px">
+      html += `<tr><td colspan="5" style="padding:10px 10px 6px;background:var(--bg3);border-top:2px solid var(--border);font-size:13px">
         <b>${_icnEleEsc(g.nombre)}</b>
         <span style="font-size:11px;color:var(--text3);margin-left:8px">${_icnEleNum(g.respuestas)} respuestas · promedio ${_icnEleNum(g.prom_dias,1)} días háb. · ${_icnEleNum(g.pct_dentro,1)} % dentro de meta</span></td></tr>`;
       html += l.length ? filas(todos ? l : l.slice(0, POR_GRUPO), `${gi}|`, g.prom_dias)
                        : `<tr>${td('')}${td(`<span style="color:var(--text3)">Ningún electricista con ${min} o más respuestas</span>`)}</tr>`;
       if(l.length > POR_GRUPO){
-        html += `<tr><td></td><td colspan="6" style="padding:4px 10px 8px"><button class="icn-chip" onclick="icnEleVerTodos(${gi})">${todos ? 'Ver solo los primeros ' + POR_GRUPO : `Ver los ${l.length} electricistas`}</button></td></tr>`;
+        html += `<tr><td></td><td colspan="4" style="padding:4px 10px 8px"><button class="icn-chip" onclick="icnEleVerTodos(${gi})">${todos ? 'Ver solo los primeros ' + POR_GRUPO : `Ver los ${l.length} electricistas`}</button></td></tr>`;
       }
     });
     html += `</tbody></table><div style="font-size:11px;color:var(--text3);margin-top:6px">${notaMin(ocultosTot)}Días en verde: por debajo del promedio del grupo; en rojo: por encima. Un electricista que trabaja en varios grupos aparece en cada uno con sus números de ese grupo.</div>`;
