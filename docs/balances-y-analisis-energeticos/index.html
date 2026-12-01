@@ -2139,6 +2139,11 @@ html,body{overflow-x:hidden;margin:0}
         Color: <span style="color:#10b981;font-weight:700">■</span> ≥ 80 % dentro de meta ·
         <span style="color:#f59e0b;font-weight:700">■</span> 60 – 80 % · <span style="color:#ef476f;font-weight:700">■</span> &lt; 60 %
       </div>
+      <div style="margin-bottom:4px">
+        <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:6px;text-align:center">🔍 Dispersión: volumen de respuestas vs tiempo promedio</div>
+        <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:8px">Cada punto es un electricista. Arriba = le responden lento · Abajo = rápido · Derecha = muchas respuestas. Pase el cursor para ver el nombre.</div>
+        <div style="position:relative;height:380px"><canvas id="icn-ele-chart-scatter"></canvas></div>
+      </div>
       <div id="icn-ele-grupos" style="overflow-x:auto;margin-bottom:18px"></div>
       <div id="icn-ele-tabla" style="overflow-x:auto"></div>
     </div>
@@ -10911,7 +10916,7 @@ let _icnEleData = null;
 let _icnEleRango = 'ult';
 let _icnEleAbierto = new Set();
 let _icnEleGrupoTodos = new Set();   // grupos en los que se pidió ver todos los electricistas
-let chIcnEleRapido = null, chIcnEleLento = null;
+let chIcnEleRapido = null, chIcnEleLento = null, chIcnEleScatter = null;
 
 function _icnEleEsc(t){ return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _icnEleNum(v, dec){ return v == null ? '—' : Number(v).toLocaleString('es-CO', {minimumFractionDigits:dec||0, maximumFractionDigits:dec||0}); }
@@ -11108,6 +11113,76 @@ function icnEleRenderCharts(){
   const n = Math.min(10, Math.ceil(rap.length / 2));
   chIcnEleRapido = _icnEleChart('icn-ele-chart-rapido', rap.slice(0, n), prom);
   chIcnEleLento  = _icnEleChart('icn-ele-chart-lento', rap.slice(-n).reverse(), prom);
+  chIcnEleScatter = _icnEleScatter('icn-ele-chart-scatter', prom);
+}
+
+function _icnEleScatter(canvasId, promGeneral){
+  const canvas = document.getElementById(canvasId);
+  if(!canvas) return null;
+  Chart.getChart(canvas)?.destroy();
+  const lista = (_icnEleData?.electricistas||[]).filter(e=>e.prom_dias != null && e.respuestas > 0);
+  if(!lista.length) return null;
+
+  // Línea promedio horizontal y vertical
+  const lineas = {
+    id:'lineasRef',
+    afterDatasetsDraw(chart){
+      const {ctx, chartArea:{left,right,top,bottom}, scales:{x,y}} = chart;
+      ctx.save();
+      ctx.setLineDash([5,4]); ctx.lineWidth = 1.2; ctx.strokeStyle = '#6b7280';
+      if(promGeneral != null){
+        const py = y.getPixelForValue(promGeneral);
+        ctx.beginPath(); ctx.moveTo(left, py); ctx.lineTo(right, py); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle='#6b7280'; ctx.font='10px Arial'; ctx.textAlign='left';
+        ctx.fillText(`prom. ${_icnEleNum(promGeneral,1)} d`, left+2, py-4);
+      }
+      ctx.restore();
+    }
+  };
+
+  return new Chart(canvas, {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'Electricistas',
+        data: lista.map(e=>({ x: e.respuestas, y: e.prom_dias, nombre: e.nombre, pct: e.pct_dentro, rad: e.radicados })),
+        backgroundColor: lista.map(e=> _icnEleColor(e.pct_dentro) + 'cc'),
+        borderColor:     lista.map(e=> _icnEleColor(e.pct_dentro)),
+        borderWidth: 1.5,
+        pointRadius: lista.map(e=> Math.max(5, Math.min(14, 4 + Math.sqrt(e.radicados||1)))),
+        pointHoverRadius: lista.map(e=> Math.max(7, Math.min(16, 6 + Math.sqrt(e.radicados||1)))),
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      layout: { padding: { top: 20, right: 20 } },
+      scales: {
+        x: { title: { display: true, text: 'Respuestas recibidas', font: { size: 11 } },
+             ticks: { font: { size: 10 } }, grid: { color: 'rgba(128,128,128,0.15)' } },
+        y: { title: { display: true, text: 'Días hábiles promedio', font: { size: 11 } },
+             ticks: { font: { size: 10 } }, grid: { color: 'rgba(128,128,128,0.15)' } }
+      },
+      plugins: {
+        legend: { display: false },
+        datalabels: { display: false },
+        tooltip: {
+          callbacks: {
+            title: items => items[0]?.raw?.nombre || '',
+            label: item => {
+              const d = item.raw;
+              return [
+                `Días promedio: ${_icnEleNum(d.y,1)}`,
+                `Respuestas: ${_icnEleNum(d.x)}`,
+                `Radicados: ${_icnEleNum(d.rad)}`,
+                `Dentro de meta: ${_icnEleNum(d.pct,1)} %`,
+              ];
+            }
+          }
+        }
+      }
+    },
+    plugins: [lineas]
+  });
 }
 
 function icnEleToggle(clave){
