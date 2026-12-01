@@ -2144,11 +2144,6 @@ html,body{overflow-x:hidden;margin:0}
         Color: <span style="color:#10b981;font-weight:700">■</span> ≥ 80 % dentro de meta ·
         <span style="color:#f59e0b;font-weight:700">■</span> 60 – 80 % · <span style="color:#ef476f;font-weight:700">■</span> &lt; 60 %
       </div>
-      <div style="margin-bottom:4px">
-        <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:6px;text-align:center">🔍 Dispersión: volumen de respuestas vs tiempo promedio</div>
-        <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:8px">Cada punto es un electricista. Arriba = le responden lento · Abajo = rápido · Derecha = muchas respuestas. Pase el cursor para ver el nombre.</div>
-        <div style="position:relative;height:380px"><canvas id="icn-ele-chart-scatter"></canvas></div>
-      </div>
       <div style="display:flex;gap:0;border-bottom:2px solid var(--border);margin:18px 0 0">
         <button id="icn-ele-tab-ele" onclick="icnEleSetVista('ele')" style="padding:8px 20px;font-size:12px;font-weight:700;border:none;border-bottom:2px solid var(--accent);margin-bottom:-2px;background:none;color:var(--accent);cursor:pointer">👤 Por Electricista</button>
         <button id="icn-ele-tab-ges" onclick="icnEleSetVista('ges')" style="padding:8px 20px;font-size:12px;font-weight:700;border:none;border-bottom:2px solid transparent;margin-bottom:-2px;background:none;color:var(--text3);cursor:pointer">📋 Por Gestor</button>
@@ -11408,23 +11403,33 @@ function icnEleRenderGestores(){
   } else {
     (_icnEleData.electricistas||[]).forEach(e => allEles.push({...e, _grupo: ''}));
   }
-  // Build gestor → electricistas map
+  // Build gestor → electricistas map (merge same electricista across groups)
   const map = {};
   allEles.forEach(ele => {
     (ele.gestores||[]).forEach(g => {
       const gn = g.nombre || 'SIN NOMBRE';
-      if(!map[gn]) map[gn] = [];
-      map[gn].push({ele_nombre: ele.nombre, respuestas: g.respuestas, prom_dias: g.prom_dias, pct_dentro: g.pct_dentro});
+      if(!map[gn]) map[gn] = {};
+      const en = ele.nombre;
+      if(!map[gn][en]) map[gn][en] = {ele_nombre: en, respuestas: 0, sum_dias: 0, dentro: 0};
+      const m = map[gn][en];
+      if(g.prom_dias != null) m.sum_dias += g.prom_dias * g.respuestas;
+      m.dentro += Math.round(((g.pct_dentro||0)/100) * g.respuestas);
+      m.respuestas += g.respuestas;
     });
   });
   const prom = _icnEleData.resumen?.prom_dias;
-  // Aggregate per gestor
-  const gestores = Object.entries(map).map(([nombre, eles]) => {
+  // Aggregate per gestor, sort electricistas by prom_dias DESC (more delay first)
+  const gestores = Object.entries(map).map(([nombre, elesObj]) => {
+    const eles = Object.values(elesObj).map(m => ({
+      ele_nombre: m.ele_nombre,
+      respuestas: m.respuestas,
+      prom_dias: m.respuestas > 0 ? m.sum_dias / m.respuestas : null,
+      pct_dentro: m.respuestas > 0 ? m.dentro / m.respuestas * 100 : null
+    })).sort((a,b) => (b.prom_dias??-1) - (a.prom_dias??-1));  // slowest first
     const total = eles.reduce((s,e)=>s+e.respuestas, 0);
-    const pd = total > 0 ? eles.filter(e=>e.prom_dias!=null).reduce((s,e)=>s+(e.prom_dias||0)*e.respuestas, 0)/total : null;
-    const dentro = eles.reduce((s,e)=>s+Math.round(((e.pct_dentro||0)/100)*e.respuestas),0);
-    const pct_d = total > 0 ? dentro/total*100 : null;
-    return {nombre, respuestas: total, ele_count: new Set(eles.map(e=>e.ele_nombre)).size, prom_dias: pd, pct_dentro: pct_d, eles: eles.slice().sort((a,b)=>b.respuestas-a.respuestas)};
+    const pd = total > 0 ? eles.filter(e=>e.prom_dias!=null).reduce((s,e)=>s+e.prom_dias*e.respuestas, 0)/total : null;
+    const pct_d = total > 0 ? eles.reduce((s,e)=>s+(e.pct_dentro??0)/100*e.respuestas,0)/total*100 : null;
+    return {nombre, respuestas: total, ele_count: eles.length, prom_dias: pd, pct_dentro: pct_d, eles};
   }).sort((a,b)=>b.respuestas-a.respuestas);
   if(!gestores.length){ cont.innerHTML='<p style="color:var(--text3);font-size:13px;padding:20px">No hay datos de gestores para los filtros seleccionados.</p>'; return; }
   const th = (t,a) => `<th style="padding:7px 10px;font-size:11px;color:var(--text3);background:var(--bg3);text-align:${a||'left'};white-space:nowrap">${t}</th>`;
