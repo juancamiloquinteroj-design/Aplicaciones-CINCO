@@ -10902,6 +10902,7 @@ let _icnEleAbierto = new Set();
 let _icnEleGrupoTodos = new Set();
 let _icnEleVista = 'ele';
 let _icnEleGesAbierto = new Set();
+let _icnEleGesEleAbierto = new Set();
 let chIcnEleRapido = null, chIcnEleLento = null, chIcnEleScatter = null, chIcnEleVol = null;
 
 function _icnEleEsc(t){ return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -11357,6 +11358,10 @@ function icnEleGesToggle(nombre){
   if(_icnEleGesAbierto.has(nombre)) _icnEleGesAbierto.delete(nombre); else _icnEleGesAbierto.add(nombre);
   icnEleRenderGestores();
 }
+function icnEleGesEleToggle(clave){
+  if(_icnEleGesEleAbierto.has(clave)) _icnEleGesEleAbierto.delete(clave); else _icnEleGesEleAbierto.add(clave);
+  icnEleRenderGestores();
+}
 
 function icnEleRenderGestores(){
   const cont = document.getElementById('icn-ele-tabla-gestor');
@@ -11375,7 +11380,7 @@ function icnEleRenderGestores(){
       const gn = g.nombre || 'SIN NOMBRE';
       if(!map[gn]) map[gn] = {};
       const en = ele.nombre;
-      if(!map[gn][en]) map[gn][en] = {ele_nombre: en, respuestas: 0, sum_dias: 0, dentro: 0};
+      if(!map[gn][en]) map[gn][en] = {ele_nombre: en, respuestas: 0, sum_dias: 0, dentro: 0, radicados_lista: ele.radicados_lista || []};
       const m = map[gn][en];
       if(g.prom_dias != null) m.sum_dias += g.prom_dias * g.respuestas;
       m.dentro += Math.round(((g.pct_dentro||0)/100) * g.respuestas);
@@ -11389,8 +11394,9 @@ function icnEleRenderGestores(){
       ele_nombre: m.ele_nombre,
       respuestas: m.respuestas,
       prom_dias: m.respuestas > 0 ? m.sum_dias / m.respuestas : null,
-      pct_dentro: m.respuestas > 0 ? m.dentro / m.respuestas * 100 : null
-    })).sort((a,b) => (b.prom_dias??-1) - (a.prom_dias??-1));  // slowest first
+      pct_dentro: m.respuestas > 0 ? m.dentro / m.respuestas * 100 : null,
+      radicados_lista: m.radicados_lista
+    })).sort((a,b) => (b.prom_dias??-1) - (a.prom_dias??-1));
     const total = eles.reduce((s,e)=>s+e.respuestas, 0);
     const pd = total > 0 ? eles.filter(e=>e.prom_dias!=null).reduce((s,e)=>s+e.prom_dias*e.respuestas, 0)/total : null;
     const pct_d = total > 0 ? eles.reduce((s,e)=>s+(e.pct_dentro??0)/100*e.respuestas,0)/total*100 : null;
@@ -11410,9 +11416,23 @@ function icnEleRenderGestores(){
       ${td(_icnEleNum(g.ele_count),'right')}${td(_icnEleNum(g.respuestas),'right')}
       ${td(dias(g.prom_dias,prom),'right')}${td(pct(g.pct_dentro),'right')}</tr>`;
     if(abierto){
-      const sub = g.eles.map(e=>`<tr>${td(_icnEleEsc(e.ele_nombre),'left','font-size:11px')}${td(_icnEleNum(e.respuestas),'right','font-size:11px')}${td(dias(e.prom_dias,prom),'right','font-size:11px')}${td(pct(e.pct_dentro),'right','font-size:11px')}</tr>`).join('');
+      const sub = g.eles.map(e=>{
+        const ek = `${_icnEleEsc(g.nombre)}|${_icnEleEsc(e.ele_nombre)}`.replace(/'/g,"\\'");
+        const eAb = _icnEleGesEleAbierto.has(`${g.nombre}|${e.ele_nombre}`);
+        const rl = e.radicados_lista || [];
+        let rows = `<tr style="cursor:${rl.length?'pointer':'default'}" ${rl.length?`onclick="icnEleGesEleToggle('${ek}')"`:''}>`
+          + `${td(`${rl.length?(eAb?'▾':'▸')+' ':''}<b>${_icnEleEsc(e.ele_nombre)}</b>`,'left','font-size:11px')}`
+          + `${td(_icnEleNum(e.respuestas),'right','font-size:11px')}`
+          + `${td(dias(e.prom_dias,prom),'right','font-size:11px')}`
+          + `${td(pct(e.pct_dentro),'right','font-size:11px')}</tr>`;
+        if(eAb && rl.length){
+          const chips = rl.map(r=>`<span style="display:inline-block;background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:1px 7px;font-size:11px;font-family:monospace;cursor:pointer;user-select:all" title="Clic para copiar" onclick="navigator.clipboard?.writeText('${r}');this.style.background='#10b98133'">${_icnEleEsc(r)}</span>`).join(' ');
+          rows += `<tr><td colspan="4" style="padding:2px 10px 10px"><div style="font-size:11px;color:var(--text3);margin-bottom:3px">Radicados (${rl.length})</div><div style="line-height:1.9">${chips}</div></td></tr>`;
+        }
+        return rows;
+      }).join('');
       h += `<tr><td></td><td colspan="5" style="padding:4px 10px 14px">
-        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px">Electricistas atendidos (${g.eles.length}) — ordenados por más respuestas</div>
+        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px">Electricistas atendidos (${g.eles.length}) — más lento primero · clic para ver radicados</div>
         <table style="border-collapse:collapse;min-width:500px">
           <tr>${th('Electricista')}${th('Respuestas','right')}${th('Prom. días háb.','right')}${th('% dentro de meta','right')}</tr>
           ${sub}</table></td></tr>`;
