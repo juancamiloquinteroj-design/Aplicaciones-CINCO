@@ -6367,6 +6367,8 @@ html,body{overflow-x:hidden;margin:0}
       <div class="fbar">
         <label>Alimentador</label>
         <select id="informes-caract-alimentador" style="min-width:280px"></select>
+        <label style="margin-left:8px">AñoMes</label>
+        <select id="informes-caract-hasta" style="min-width:110px"></select>
         <button type="button" class="btn-theme" style="width:auto;padding:0 18px" id="informes-caract-btn" onclick="informesCaracterizacionAlimentador()">⬇ Descargar caracterización (.xlsx)</button>
         <!-- Solo la hoja "PERDIDA ALIMENTADOR" (sin RESUMEN/MACROMEDIDORES/
              TRANSFORMADORES/Base Nodos/etc) -- pedido explícito. -->
@@ -38026,6 +38028,25 @@ async function informesPoblarSelectorAlimentador(){
   }catch(e){
     sel.innerHTML = '<option value="">(no se pudo cargar)</option>';
   }
+  // Poblar selector AñoMes: meses desde Ene-2026 hasta HOY, default 2 meses atrás
+  const selH = document.getElementById('informes-caract-hasta');
+  if(selH){
+    const hoy = new Date();
+    let anioD = hoy.getFullYear(), mesD = hoy.getMonth() + 1 - 2;
+    if(mesD <= 0){ mesD += 12; anioD -= 1; }
+    const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    const opts = [];
+    for(let a = 2026; a <= hoy.getFullYear(); a++){
+      const mesMax = a < hoy.getFullYear() ? 12 : hoy.getMonth() + 1;
+      for(let m = (a === 2026 ? 1 : 1); m <= mesMax; m++){
+        opts.push({v:`${a}-${m}`, label:`${MESES[m-1]} ${a}`});
+      }
+    }
+    opts.reverse();
+    selH.innerHTML = opts.map(o => `<option value="${o.v}">${o.label}</option>`).join('');
+    const valorDefault = `${anioD}-${mesD}`;
+    if([...selH.options].some(o => o.value === valorDefault)) selH.value = valorDefault;
+  }
 }
 
 const CARACT_UPLOAD_TIMEOUT_MS = 180000; // subir Base Nodos (~21k nodos x N meses) tarda ~80s en el backend
@@ -38122,8 +38143,10 @@ async function _informesSubirArchivoCaracterizacion(path, archivo){
 async function _informesDescargarCaracterizacion(nemonico){
   const msg = document.getElementById('informes-caract-msg');
   if(msg) msg.textContent = 'Generando…';
+  const selH = document.getElementById('informes-caract-hasta');
+  const hastaQS = selH && selH.value ? `?hasta=${selH.value}` : '';
   try{
-    const res = await fetchConTimeout(`${API_BASE_URL}/api/alimentadores/informe/${encodeURIComponent(nemonico)}`, {headers: authHeaders()}, AUTH_TIMEOUT_MS);
+    const res = await fetchConTimeout(`${API_BASE_URL}/api/alimentadores/informe/${encodeURIComponent(nemonico)}${hastaQS}`, {headers: authHeaders()}, AUTH_TIMEOUT_MS);
     if(!res.ok){
       const detalle = await res.json().catch(() => null);
       throw new Error((detalle && detalle.detail) || 'No se pudo generar la caracterización.');
@@ -38162,8 +38185,10 @@ async function informesCaracterizacionSoloPerdida(){
 async function _informesDescargarSoloPerdida(nemonico){
   const msg = document.getElementById('informes-caract-msg');
   if(msg) msg.textContent = 'Generando…';
+  const selH = document.getElementById('informes-caract-hasta');
+  const hastaQS = selH && selH.value ? `?hasta=${selH.value}` : '';
   try{
-    const res = await fetchConTimeout(`${API_BASE_URL}/api/alimentadores/informe/${encodeURIComponent(nemonico)}/perdida-alimentador`, {headers: authHeaders()}, AUTH_TIMEOUT_MS);
+    const res = await fetchConTimeout(`${API_BASE_URL}/api/alimentadores/informe/${encodeURIComponent(nemonico)}/perdida-alimentador${hastaQS}`, {headers: authHeaders()}, AUTH_TIMEOUT_MS);
     if(!res.ok){
       const detalle = await res.json().catch(() => null);
       throw new Error((detalle && detalle.detail) || 'No se pudo generar la hoja.');
