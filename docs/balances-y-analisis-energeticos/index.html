@@ -2935,7 +2935,18 @@ html,body{overflow-x:hidden;margin:0}
         </div>
       </div>
       <div data-minitab-grupo="valuacion" data-minitab="grafica" class="hidden">
-        <div class="card-title" style="text-align:center">Reconocido vs No Reconocido · serie mensual (referido al STN)</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
+          <div class="card-title" style="margin:0;flex:1">Reconocido vs No Reconocido · serie mensual (referido al STN)</div>
+          <label style="font-size:11px;font-weight:700;color:var(--text3)">Nivel:</label>
+          <select id="eval-serie-nivel" onchange="evalSerieNivelCambio()"
+            style="padding:4px 8px;border:1px solid var(--border);border-radius:7px;font-size:12px;font-weight:700;color:var(--text);background:var(--bg)">
+            <option value="">Todos</option>
+            <option value="4">Nivel 4</option>
+            <option value="3">Nivel 3</option>
+            <option value="2">Nivel 2</option>
+            <option value="1">Nivel 1</option>
+          </select>
+        </div>
         <div class="chart-wrap" style="height:480px;position:relative">
           <canvas id="ch-valuacion-zonas"></canvas>
           <div id="valuacion-chart-vacio" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--text3);font-size:12px;padding:24px">Sin datos de pérdida técnica todavía.</div>
@@ -36686,7 +36697,10 @@ function renderPrincipal(){
   let kwhV = RESUMEN.perdidas_kwh.map(v=> v>0 ? v : null);
   let salV = entV.map((e,i)=> e - (RESUMEN.perdidas_kwh[i]||0));
   let pctV = RESUMEN.perdidas_pct.map((v,i)=> RESUMEN.entradas_kwh[i]>0 && RESUMEN.perdidas_kwh[i]>0 ? v : null);
-  const cregVal = _detalleReconocimientoConstante() || 0;
+  // senda_creg_pct ya viene como lista por mes desde IpVersionMensual (backend); fallback al input estático si el backend no lo devuelve todavía.
+  const _scArr = Array.isArray(RESUMEN.senda_creg_pct) ? RESUMEN.senda_creg_pct : null;
+  const cregVal = _scArr ? (_scArr[_scArr.length-1] || 0) : (_detalleReconocimientoConstante() || 0);
+  const cregData = _scArr ? _scArr : labels.map(()=>cregVal);
 
   // Variación mes a mes contra el punto anterior del MISMO dataset.
   const _deltaTexto = (ctx2, esPct) => {
@@ -36716,8 +36730,7 @@ function renderPrincipal(){
           datalabels:{display:labels.length<=24, anchor:'end', align:'top', offset:6,
             formatter:(v,ctx2)=>v==null?'':v.toFixed(2)+'%'+conVar(ctx2,true), font:{size:11,weight:'700'}, color:'#ED7D31',
             textStrokeColor: dark?'#000000':'#ffffff', textStrokeWidth:3}},
-        // Constante -- pedido explícito ("debe ser una línea constante").
-        {type:'line', label:'Reconocimiento CREG', data:labels.map(()=>cregVal),
+        {type:'line', label:'Reconocimiento CREG', data:cregData,
           borderColor:'rgba(120,120,120,.7)', backgroundColor:'transparent', borderWidth:2, borderDash:[7,5],
           pointRadius:0, pointHoverRadius:3, tension:0, fill:false, yAxisID:'yPct'},
         // Entrada/Salida -- ocultas salvo que se activen con el botón
@@ -36823,7 +36836,8 @@ function detalleRenderTarjetas(){
     kwh12 = sk; pct12 = se>0 ? sk/se*100 : null;
   }
 
-  const creg = _detalleReconocimientoConstante();
+  const _scArr2 = Array.isArray(RESUMEN.senda_creg_pct) ? RESUMEN.senda_creg_pct : null;
+  const creg = _scArr2 ? (_scArr2[n] ?? null) : _detalleReconocimientoConstante();
   const margen = (pct!=null && creg!=null) ? pct - creg : null;
   const nombre = (document.getElementById('chart-titulo')?.textContent || 'Total')
     .replace(/^Pérdidas Técnicas\s*[—-]?\s*/i,'').trim() || 'Total operador';
@@ -37610,10 +37624,19 @@ function renderValuacionZonas(){
 // backend en /api/valuacion-serie; el costo $ se obtiene multiplicando
 // por la tarifa G+T+R (una sola, aplica a todos los meses).
 let VALUACION_SERIE = null;
+let VALUACION_SERIE_NIVEL = '';   // nivel aplicado al caché actual
 function _cargarValuacionSerie(){
-  if(VALUACION_SERIE) return Promise.resolve(VALUACION_SERIE);
-  return apiGet('/api/valuacion-serie').then(r => (VALUACION_SERIE = Array.isArray(r) ? r : []))
+  const nivel = (document.getElementById('eval-serie-nivel')?.value) || '';
+  if(VALUACION_SERIE && VALUACION_SERIE_NIVEL === nivel) return Promise.resolve(VALUACION_SERIE);
+  VALUACION_SERIE = null;
+  VALUACION_SERIE_NIVEL = nivel;
+  const qs = nivel ? `?nivel=${nivel}` : '';
+  return apiGet('/api/valuacion-serie'+qs).then(r => (VALUACION_SERIE = Array.isArray(r) ? r : []))
     .catch(() => (VALUACION_SERIE = []));
+}
+function evalSerieNivelCambio(){
+  VALUACION_SERIE = null;   // invalida caché
+  renderValuacionChart();
 }
 
 function renderValuacionChart(){
