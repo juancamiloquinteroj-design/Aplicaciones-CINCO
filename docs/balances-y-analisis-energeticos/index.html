@@ -37097,16 +37097,20 @@ function renderPtTotalesNivel(datos, modoAnual){
   const tickC = dark ? '#ffffff' : '#000000';
   const gridC = dark ? 'rgba(255,255,255,.20)' : 'rgba(0,0,0,.06)';
   const claves = series.map(s=>s.clave);
-  const labels = (datos.meses || []).map(labelMes);
+  // Ventana dinámica: últimos 10 meses (cuando entra uno nuevo, sale el más viejo)
+  const MAX_MESES_PT = modoAnual ? 10 : 10;
+  const todosLosMeses = datos.meses || [];
+  const offset = Math.max(0, todosLosMeses.length - MAX_MESES_PT);
+  const labels = todosLosMeses.slice(offset).map(labelMes);
 
   const datasets = series.map(s=>({
-    type:'bar', label: `Nivel ${s.clave}`, data: s.valores,
+    type:'bar', label: `Nivel ${s.clave}`, data: (s.valores||[]).slice(offset),
     backgroundColor: colorParaNivel(s.clave, claves), borderColor: colorParaNivel(s.clave, claves), borderWidth:1, stack:'total', borderRadius:2,
     datalabels:{display:v=>v.dataset.data[v.dataIndex]>0, anchor:'center', align:'center', rotation:0,
       formatter:v=>v>0 ? fmtGwh(v) : '', font:{size:11,weight:'700'}, color:'#fff'},
   }));
 
-  const totales = labels.map((_,i)=> series.reduce((s,serie)=>s+(serie.valores[i]||0),0));
+  const totales = labels.map((_,i)=> series.reduce((s,serie)=>s+((serie.valores||[])[offset+i]||0),0));
   datasets.push({
     type:'line', label:'Total', data: totales, borderWidth:0, pointRadius:0, pointHoverRadius:0,
     backgroundColor:'transparent', borderColor:'transparent', fill:false,
@@ -37143,6 +37147,8 @@ function renderPtTotalesZona(datos, modoAnual, datosPorNivel){
   const ctx = document.getElementById('ch-pt-totales-zona');
   if(!ctx) return;
   const vacio = document.getElementById('pt-tot-zona-vacio');
+  // Misma ventana dinámica que el gráfico de Nivel (10 meses)
+  const MAX_MESES_PT = 10;
 
   const zonaSel = mselValores('msel-pt-tot-zona');
   let series = (datos.series || []).filter(s => !zonaSel.length || zonaSel.includes(s.clave));
@@ -37165,7 +37171,10 @@ function renderPtTotalesZona(datos, modoAnual, datosPorNivel){
   const hayDatosPct = series.some(s => (s.perdidas_pct||[]).some(v=>v!=null));
   // En el fallback, /perdidas-por-zona vino vacía -- los meses salen de
   // /perdidas-por-nivel.
-  const meses = (esFallbackNivel && datosPorNivel ? datosPorNivel.meses : datos.meses) || [];
+  const todosMeses = (esFallbackNivel && datosPorNivel ? datosPorNivel.meses : datos.meses) || [];
+  // Ventana dinámica: últimos 10 meses
+  const offZ = Math.max(0, todosMeses.length - MAX_MESES_PT);
+  const meses = todosMeses.slice(offZ);
   if(esFallbackNivel){
     const nivelSel = mselValores('msel-pt-tot-nivel');
     document.getElementById('pt-tot-titulo-zona').textContent =
@@ -37184,7 +37193,7 @@ function renderPtTotalesZona(datos, modoAnual, datosPorNivel){
   // ya viene rodada, porque `datos` llega anualizado desde
   // cargarGraficasApiladas()).
   const perdidaTecnicaKwh = meses.map((_,i)=>{
-    const valoresMes = series.map(z=>(z.valores||[])[i]);
+    const valoresMes = series.map(z=>(z.valores||[])[offZ+i]);
     return valoresMes.every(v=>v==null) ? null : valoresMes.reduce((s,v)=>s+(v||0), 0);
   });
 
@@ -37250,7 +37259,7 @@ function renderPtTotalesZona(datos, modoAnual, datosPorNivel){
       // explícito ("la línea azul está mostrando el mismo valor en todos
       // los meses"): la pérdida técnica % se mueve en un rango angosto y
       // con 1 solo decimal varios meses redondeaban al mismo texto.
-      type:'line', label: `Pérdida Técnica % -- ${s.clave}`, data: s.perdidas_pct || [], yAxisID:'yPct', order:1,
+      type:'line', label: `Pérdida Técnica % -- ${s.clave}`, data: (s.perdidas_pct || []).slice(offZ), yAxisID:'yPct', order:1,
       borderColor: color, backgroundColor: color, borderWidth:2, pointRadius:2, pointHoverRadius:4, tension:0, spanGaps:true,
       datalabels:{display:true, anchor:'end', align:'top', offset:2,
         formatter:(v,ctx2)=>v==null?'':v.toFixed(2)+'%'+conVariacion(ctx2,true), font:{size:11,weight:'800'}, color,
