@@ -37635,7 +37635,8 @@ function renderValuacionChart(){
   ctx.classList.remove('hidden');
 
   const labels        = serie.map(s => labelMes(s.mes));
-  const energiaRecon  = serie.map(s => s.reconocida_ref_kwh);
+  const energiaRecon  = serie.map(s => s.reconocida_ref_kwh || 0);
+  const energiaNoRecon= serie.map(s => s.no_reconocida_ref_kwh || 0);
   const costoRecon    = serie.map(s => (s.reconocida_ref_kwh||0) * _costoDeMes(s.mes));
   const costoNoRecon  = serie.map(s => (s.no_reconocida_ref_kwh||0) * _costoDeMes(s.mes));
   const fD = v => v==null ? '' : '$ '+Math.round(v).toLocaleString('es-CO');
@@ -37646,12 +37647,8 @@ function renderValuacionChart(){
   const dlLinea = (color, align) => ({display:true, anchor:'end', align, offset:8,
     formatter:v=>v?fmtDineroEje(v):'', font:{size:11,weight:'700'}, color});
 
-  // Eje Y (kWh) arranca por debajo del mínimo real, como en el Excel
-  // (que empieza en 6.800.000) -- se calcula: piso al millón más 200k de aire.
-  const minEnergia = Math.min(...energiaRecon.filter(v=>v>0));
-  const yKwhMin = isFinite(minEnergia) ? Math.max(0, Math.floor(minEnergia/1e6)*1e6 - 200000) : 0;
-
-  const colBar = '#A9CCE3';   // azul claro -- deja resaltar las 2 líneas
+  const colBarRecon   = '#A9CCE3';   // azul claro -- energía reconocida
+  const colBarNoRecon = '#F1948A';   // rojo claro -- energía NO reconocida
   const colRecon = '#00A650', colNoRecon = '#C00000';
 
   if(chValuacionZonas) chValuacionZonas.destroy();
@@ -37659,14 +37656,30 @@ function renderValuacionChart(){
     data:{
       labels,
       datasets:[
-        // Estilo Excel: 1 columna azul CLARA (energía) + 2 líneas sólidas
-        // con viñeta (Costo reconocido VERDE / NO reconocido ROJO).
-        {type:'bar', label:'Energía reconocida (kWh/mes)', data: energiaRecon, yAxisID:'yKwh', order:3,
-          backgroundColor:colBar, borderColor:colBar, borderWidth:0, borderRadius:0,
+        // Columnas apiladas: reconocida (azul) + no reconocida (rojo) = total referido al STN
+        {type:'bar', label:'Energía reconocida (GWh/mes)', data: energiaRecon, yAxisID:'yKwh', order:3,
+          stack:'energia',
+          backgroundColor:colBarRecon, borderColor:colBarRecon, borderWidth:0, borderRadius:0,
           categoryPercentage:0.55, barPercentage:0.62,
-          // Valor DENTRO de la barra, arriba, VERTICAL (pedido explícito).
           datalabels:{display:true, anchor:'end', align:'start', offset:5, rotation:-90,
-            formatter:v=>v?fmtGwh(v):'', font:{size:11,weight:'800'}, color:'#1b3a5c'}},
+            formatter:(v,ctx2)=>{
+              // Solo muestra la etiqueta en la barra de la cima del stack
+              const noRec = energiaNoRecon[ctx2.dataIndex]||0;
+              return noRec > 0 ? '' : (v ? fmtGwh(v) : '');
+            },
+            font:{size:11,weight:'800'}, color:'#1b3a5c'}},
+        {type:'bar', label:'Energía NO reconocida (GWh/mes)', data: energiaNoRecon, yAxisID:'yKwh', order:3,
+          stack:'energia',
+          backgroundColor:colBarNoRecon, borderColor:colBarNoRecon, borderWidth:0, borderRadius:0,
+          categoryPercentage:0.55, barPercentage:0.62,
+          datalabels:{display:ctx2=>(energiaNoRecon[ctx2.dataIndex]||0)>0,
+            anchor:'end', align:'start', offset:5, rotation:-90,
+            // Etiqueta en la cima del stack: muestra total reconocida+no reconocida
+            formatter:(v,ctx2)=>{
+              const total = (energiaRecon[ctx2.dataIndex]||0) + (v||0);
+              return fmtGwh(total);
+            },
+            font:{size:11,weight:'800'}, color:'#7b241c'}},
         {type:'line', label:'Costo reconocido ($/mes)', data: costoRecon, yAxisID:'yDinero', order:1,
           borderColor:colRecon, backgroundColor:'transparent', borderWidth:2.5,
           pointRadius:3.5, pointHoverRadius:6, pointBackgroundColor:colRecon, pointBorderColor:'#ffffff', pointBorderWidth:1,
@@ -37684,25 +37697,23 @@ function renderValuacionChart(){
       plugins:{
         legend:{display:true, position:'bottom', labels:{
           usePointStyle:false, boxWidth:18, boxHeight:12, font:{size:12}, color:tickC, padding:16,
-          // Recuadro de color lleno (pedido: "no se ven los colores de la
-          // leyenda") -- se arma a mano para que cada uno lleve su color.
           generateLabels: (ch) => ch.data.datasets.map((ds,i) => {
             const oculto = ch.getDatasetMeta(i).hidden;
-            return {text:(oculto?'☐  ':'☑  ')+ds.label, fillStyle:ds.borderColor,
-              strokeStyle:ds.borderColor, lineWidth:0, hidden:oculto, datasetIndex:i};
+            return {text:(oculto?'☐  ':'☑  ')+ds.label, fillStyle:ds.backgroundColor||ds.borderColor,
+              strokeStyle:ds.backgroundColor||ds.borderColor, lineWidth:0, hidden:oculto, datasetIndex:i};
           }),
         }},
         tooltip:{callbacks:{label:c=>{
           if(c.raw==null) return null;
           const esKwh = c.dataset.yAxisID==='yKwh';
-          return `${c.dataset.label}: ${esKwh ? Math.round(c.raw).toLocaleString('es-CO')+' kWh' : fD(c.raw)}`;
+          return `${c.dataset.label}: ${esKwh ? fmtGwh(c.raw) : fD(c.raw)}`;
         }}},
       },
       scales:{
         x:{grid:{display:false}, ticks:{color:tickC, font:{size:12}, maxRotation:0, autoSkip:true, maxTicksLimit:14}},
-        yKwh:{position:'left', min:yKwhMin, grid:{color:gridC},
+        yKwh:{position:'left', beginAtZero:true, stacked:true, grid:{color:gridC},
           ticks:{color:tickC, font:{size:12}, callback:v=>fmtGwh(v)},
-          title:{display:true, text:'Energía reconocida (kWh/mes)', color:tickC, font:{size:11}}},
+          title:{display:true, text:'Energía referida al STN (GWh/mes)', color:tickC, font:{size:11}}},
         yDinero:{position:'right', beginAtZero:true, grace:'12%', grid:{drawOnChartArea:false},
           ticks:{color:tickC, font:{size:12}, callback:v=>fmtDineroEje(v)},
           title:{display:true, text:'Costo ($/mes)', color:tickC, font:{size:11}}},
