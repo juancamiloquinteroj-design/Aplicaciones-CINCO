@@ -11323,12 +11323,39 @@ function dcRenderCharts(zonasDist, pasosDist){
   if(_dcChPaso){ _dcChPaso.destroy(); _dcChPaso = null; }
 
   const textColor = getComputedStyle(document.documentElement).getPropertyValue('--text3').trim() || '#888';
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#06b6d4';
+
+  // Orden de flujo de pasos por tipo — igual que Cumplimiento Tiempos
+  const DC_PASO_ORDEN = {
+    abt:  [/notif/i, /observ/i, /visita/i, /solicit/i],
+    lbt:  [/documentaci.*spard|dibujo.*spard/i, /solicitud.*c.digo/i],
+    pme:  [/entrega.*parametrizado/i, /parametrizaci/i, /entrega.*m.dulo/i, /solicitud.*factura/i],
+    prt:  [/notif/i, /visita/i, /documentaci.*revisi|documentaci.*sellado/i, /plan.*trabajo/i, /solicitud.*c.digo.*spard/i, /solicitud.*revisi.*aprobaci.*plano/i, /solicitud.*factura/i, /solicitud.*factib/i],
+    agpe: [/aplicaci.*cargo/i, /notif/i, /visita/i, /solicitud.*aprobaci.*plano/i, /solicitud.*servicio.*energ/i],
+    tri:  [/aplicaci.*cargo/i, /notif/i, /visita/i, /solicitud.*revisi.*sellado/i, /solicitud.*aprobaci.*plano/i, /solicitud.*factib/i],
+    cin:  [/documentaci.*revisi.*sellado/i, /solicitud.*revisi.*aprobaci.*plano/i, /solicitud.*factib/i],
+    pro:  [/informe.*finaliz|finalizaci.*provisional/i, /solicitud/i],
+  };
+  const t = (_dcTipoActivo||'').toLowerCase();
+  const tipoSlug =
+    /acometida.*bt|bt.*individual/i.test(t) ? 'abt' :
+    /legaliz/i.test(t)                       ? 'lbt' :
+    /parametr.*medid/i.test(t)               ? 'pme' :
+    /proyecto.*expan|expan.*red/i.test(t)    ? 'prt' :
+    /agpe/i.test(t)                          ? 'agpe':
+    /trifásic|trifasic/i.test(t)             ? 'tri' :
+    /cinco.*acomet/i.test(t)                 ? 'cin' :
+    /provisional/i.test(t)                   ? 'pro' : 'abt';
+  const pasoOrdenArr = DC_PASO_ORDEN[tipoSlug] || DC_PASO_ORDEN.abt;
+  const getPasoIdx = p => {
+    const n = (p.paso||'').toLowerCase();
+    const i = pasoOrdenArr.findIndex(re=>re.test(n));
+    return i >= 0 ? i : pasoOrdenArr.length;
+  };
 
   const zonasOrd = [...zonasDist].sort((a,b)=>b.cantidad-a.cantidad);
-  const pasosOrd = [...pasosDist].sort((a,b)=>b.cantidad-a.cantidad);
+  const pasosOrd = [...pasosDist].sort((a,b)=>getPasoIdx(a)-getPasoIdx(b));
 
-  // Plugin inline para etiquetas de valor en las barras
+  // Plugin datalabels inline
   const datalabelsPlugin = {
     id:'dcDL',
     afterDatasetsDraw(chart){
@@ -11356,11 +11383,12 @@ function dcRenderCharts(zonasDist, pasosDist){
     }
   };
 
-  // Grafica Zona — columnas verticales
+  // Grafica Zona — columnas verticales, color por zona (mismo que Parametrización)
   if(zonasOrd.length){
     const canvas = document.getElementById('dc-ch-zona');
     if(canvas){
       const maxZ = Math.max(...zonasOrd.map(z=>z.cantidad));
+      const colores = zonasOrd.map(z=>colorParaZona(z.zona));
       _dcChZona = new Chart(canvas, {
         type:'bar',
         plugins:[datalabelsPlugin],
@@ -11368,8 +11396,8 @@ function dcRenderCharts(zonasDist, pasosDist){
           labels: zonasOrd.map(z=>z.zona),
           datasets:[{
             data: zonasOrd.map(z=>z.cantidad),
-            backgroundColor: accent,
-            hoverBackgroundColor: accent+'cc',
+            backgroundColor: colores,
+            hoverBackgroundColor: colores.map(c=>c+'bb'),
             borderRadius: 0
           }]
         },
@@ -11380,8 +11408,7 @@ function dcRenderCharts(zonasDist, pasosDist){
           scales:{
             x:{ ticks:{font:{size:9},color:textColor, maxRotation:35, minRotation:0},
                 grid:{display:false} },
-            y:{ beginAtZero:true,
-                max: Math.ceil(maxZ * 1.18),
+            y:{ beginAtZero:true, max: Math.ceil(maxZ*1.18),
                 ticks:{font:{size:9},color:textColor},
                 grid:{color:'rgba(128,128,128,.1)'} }
           }
@@ -11390,7 +11417,7 @@ function dcRenderCharts(zonasDist, pasosDist){
     }
   }
 
-  // Grafica Paso — barras horizontales
+  // Grafica Paso — barras horizontales en orden de flujo
   if(pasosOrd.length){
     const pasoLabels = pasosOrd.map(p=>p.paso);
     const canvas = document.getElementById('dc-ch-paso');
@@ -11413,8 +11440,7 @@ function dcRenderCharts(zonasDist, pasosDist){
           plugins:{ legend:{display:false},
             tooltip:{callbacks:{label: ctx=>` ${ctx.parsed.x.toLocaleString('es-CO')} sol.`}} },
           scales:{
-            x:{ beginAtZero:true,
-                max: Math.ceil(maxP * 1.2),
+            x:{ beginAtZero:true, max: Math.ceil(maxP*1.2),
                 ticks:{font:{size:10},color:textColor},
                 grid:{color:'rgba(128,128,128,.1)'} },
             y:{ ticks:{font:{size:10},color:textColor, padding:4}, grid:{display:false} }
