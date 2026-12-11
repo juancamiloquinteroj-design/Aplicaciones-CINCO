@@ -10944,10 +10944,13 @@ function icnIrAVista(vista){
 let _dcFechas = [];
 let _dcData = null;
 let _dcTipoActivo = null;
+let _dcTipoData = null;        // objeto tipo actual para filtro gestor client-side
 let _dcChZona = null;
 let _dcChPaso = null;
 let _dcFiltros    = {zona:'', municipio:'', paso:''};
 let _dcFiltroOpts = {zona:[], municipio:[], paso:[]};
+let _dcFiltroGestor = '';
+let _dcFiltroGestorOpts = [];
 
 async function dcIniciar(){
   if(_dcFechas.length) return;
@@ -11056,6 +11059,8 @@ if(!window._dcSelOutside){
   document.addEventListener('click', e=>{
     if(!e.target.closest('#dc-sel-wrap-zona,#dc-sel-wrap-municipio,#dc-sel-wrap-paso'))
       ['zona','municipio','paso'].forEach(k=>document.getElementById(`dc-sel-${k}-drop`)?.classList.add('hidden'));
+    if(!e.target.closest('#dc-sel-wrap-gestor'))
+      document.getElementById('dc-sel-gestor-drop')?.classList.add('hidden');
   });
 }
 
@@ -11074,6 +11079,7 @@ function dcRenderTabs(data){
   document.getElementById('dc-tabs').innerHTML = tipos.map(t=>
     `<button type="button" class="pt-tab-btn${t.tipo===_dcTipoActivo?' activo':''}"
       data-tipo="${t.tipo.replace(/"/g,'&quot;')}"
+      style="padding:5px 14px 4px;font-size:11px;font-weight:600;color:${t.tipo===_dcTipoActivo?'var(--text)':'var(--text2)'}"
       onclick="dcSelTipo(this.dataset.tipo)">${t.tipo}</button>`
   ).join('');
 
@@ -11083,7 +11089,9 @@ function dcRenderTabs(data){
 function dcSelTipo(tipo){
   _dcTipoActivo = tipo;
   document.querySelectorAll('#dc-tabs .pt-tab-btn').forEach(b=>{
-    b.classList.toggle('activo', b.dataset.tipo === tipo);
+    const isActive = b.dataset.tipo === tipo;
+    b.classList.toggle('activo', isActive);
+    b.style.color = isActive ? 'var(--text)' : 'var(--text2)';
   });
   dcRenderContenido();
 }
@@ -11094,38 +11102,29 @@ function dcRenderContenido(){
   const fecha = (_dcData||{}).fecha || '';
   const contenedor = document.getElementById('dc-contenido');
   if(!tipoObj){
-    // Sin tipos pero puede haber controles que mostrar
-    if(!_dcFechas.length){
-      contenedor.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text3);font-size:13px">Registre un snapshot para ver los datos.<br><br><button class="btn-accion" id="dc-btn-importar" onclick="dcImportar()" style="padding:7px 18px;font-size:12px">⬆ Registrar snapshot</button></div>';
-    } else {
-      contenedor.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text3)">Sin solicitudes En Trámite en este snapshot.</div>';
-    }
+    contenedor.innerHTML = `<div style="text-align:center;padding:40px;color:var(--text3);font-size:13px">
+      ${_dcFechas.length ? 'Sin solicitudes En Trámite en este snapshot.' :
+        'Registre un snapshot para ver los datos.<br><br><button class="btn-accion" onclick="dcImportar()" style="padding:7px 18px;font-size:12px">⬆ Registrar snapshot</button>'}
+    </div>`;
     return;
   }
 
+  _dcTipoData = tipoObj;
   const gestores = tipoObj.gestores || [];
   const zonasDist = tipoObj.zonas_dist || [];
   const pasosDist = tipoObj.pasos_dist || [];
-  const maxCant = Math.max(...gestores.map(g=>g.cantidad), 1);
   const totalTipo = tipoObj.total;
-
-  // Icono activo-filter si hay filtro aplicado
-  const pasoActivo = _dcFiltros.paso;
+  _dcFiltroGestorOpts = gestores.map(g=>g.gestor);
 
   contenedor.innerHTML = `
-    <!-- Barra de acciones -->
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-      <button class="btn-accion" id="dc-btn-importar" onclick="dcImportar()" style="padding:7px 18px;font-size:12px">⬆ Registrar snapshot</button>
-      <div style="display:flex;align-items:center;gap:5px">
-        <span style="font-size:11px;color:var(--text3)">Fecha:</span>
-        <select id="dc-sel-fecha" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);min-width:190px">
-          ${_dcFechas.map(f=>`<option value="${f.fecha}"${f.fecha===fecha?' selected':''}>${f.fecha} · ${f.total.toLocaleString('es-CO')} sol.</option>`).join('')}
+    <!-- Fila única de controles -->
+    <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+      <div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Fecha</div>
+        <select id="dc-sel-fecha" onchange="dcCargar()" style="font-size:11px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);height:30px">
+          ${_dcFechas.map(f=>`<option value="${f.fecha}"${f.fecha===fecha?' selected':''}>${f.fecha} (${f.total.toLocaleString('es-CO')})</option>`).join('')}
         </select>
       </div>
-      <span id="dc-msg" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
-    </div>
-    <!-- Filtros buscables -->
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
       <div class="icn-sel-wrap" id="dc-sel-wrap-zona">
         <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Zona</div>
         <button type="button" class="icn-sel-btn${_dcFiltros.zona?' active-filter':''}" id="dc-sel-zona-btn" onclick="dcSelToggle('zona',event)">
@@ -11156,68 +11155,139 @@ function dcRenderContenido(){
           <div class="icn-sel-opts" id="dc-sel-paso-opts"></div>
         </div>
       </div>
+      <div class="icn-sel-wrap" id="dc-sel-wrap-gestor">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Gestor</div>
+        <button type="button" class="icn-sel-btn${_dcFiltroGestor?' active-filter':''}" id="dc-sel-gestor-btn" onclick="dcSelGestorToggle(event)">
+          <span id="dc-sel-gestor-lbl">${_dcFiltroGestor||'Todos'}</span><span style="opacity:.5;font-size:10px">▾</span>
+        </button>
+        <div class="icn-sel-drop hidden" id="dc-sel-gestor-drop">
+          <input class="icn-sel-search" id="dc-sel-gestor-q" placeholder="Buscar gestor…" oninput="dcSelGestorFiltrar(this.value)">
+          <div class="icn-sel-opts" id="dc-sel-gestor-opts"></div>
+        </div>
+      </div>
+      <button class="btn-accion" id="dc-btn-importar" onclick="dcImportar()" style="padding:5px 14px;font-size:11px;height:30px;align-self:flex-end">⬆ Snapshot</button>
+      <span id="dc-msg" style="font-size:11px;color:var(--text3);align-self:center"></span>
     </div>
+
     <div style="font-size:12px;color:var(--text3);margin-bottom:14px">
-      ${gestores.length} gestores &nbsp;·&nbsp;
       <strong style="color:var(--accent)">${totalTipo.toLocaleString('es-CO')}</strong> solicitudes En Trámite
+      · ${gestores.length} gestores
     </div>
 
     <!-- Dos gráficas -->
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
       <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px">
         <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px">Radicados por Zona</div>
-        <div style="position:relative;height:${Math.max(160, zonasDist.length * 34)}px">
+        <div style="position:relative;height:${Math.max(140, zonasDist.length * 30)}px">
           <canvas id="dc-ch-zona"></canvas>
         </div>
       </div>
       <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px">
-        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Radicados por Paso <span style="font-size:10px;font-weight:400;opacity:.6">— clic para filtrar</span></div>
-        <div style="position:relative;height:${Math.max(160, pasosDist.length * 34)}px">
+        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Radicados por Paso <span style="font-weight:400;opacity:.6;text-transform:none">— clic filtra</span></div>
+        <div style="position:relative;height:${Math.max(140, pasosDist.length * 30)}px">
           <canvas id="dc-ch-paso"></canvas>
         </div>
       </div>
     </div>
 
-    <!-- Tabla gestores -->
-    <div style="overflow-x:auto">
-    <table style="width:100%;border-collapse:collapse">
-      <thead>
-        <tr style="background:var(--bg3)">
-          <th style="padding:9px 14px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">#</th>
-          <th style="padding:9px 14px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">Gestor</th>
-          <th style="padding:9px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:center">Asignadas</th>
-          <th style="padding:9px 14px;font-size:11px;font-weight:700;color:var(--text3);text-align:left;min-width:200px">% del tipo</th>
-        </tr>
-      </thead>
-      <tbody>${gestores.map((g,i)=>{
-        const pct = totalTipo ? (g.cantidad/totalTipo*100) : 0;
-        const barW = totalTipo ? (g.cantidad/maxCant*100) : 0;
-        const color = i<3 ? 'var(--accent)' : 'var(--text2)';
-        const gesEsc = g.gestor.replace(/'/g,"\\'");
-        return `<tr style="border-bottom:1px solid var(--border);cursor:pointer"
-          onclick="dcVerDetalle('${gesEsc}','${fecha}','${_dcTipoActivo.replace(/'/g,"\\'")}')"
-          onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''">
-          <td style="padding:9px 14px;font-size:11px;color:var(--text3)">${i+1}</td>
-          <td style="padding:9px 14px;font-size:13px;font-weight:600">${g.gestor}</td>
-          <td style="padding:9px 12px;text-align:center;font-size:18px;font-weight:800;color:${color}">${g.cantidad.toLocaleString('es-CO')}</td>
-          <td style="padding:9px 14px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <div style="flex:1;height:10px;background:var(--bg3);border-radius:5px;overflow:hidden">
-                <div style="height:100%;width:${barW.toFixed(1)}%;background:${color};border-radius:5px"></div>
-              </div>
-              <span style="font-size:11px;color:var(--text3);min-width:38px">${pct.toFixed(1)}%</span>
-            </div>
-          </td>
-        </tr>`;
-      }).join('')}</tbody>
-    </table>
-    </div>`;
+    <!-- Tabla gestores (se rellena por dcRenderTablaGestores) -->
+    <div id="dc-tabla-gestores" style="overflow-x:auto"></div>`;
 
-  // Poblar opciones de filtros (el innerHTML acaba de crearse)
+  // Poblar filtros API
   ['zona','municipio','paso'].forEach(k => dcSelRender(k,''));
-
-  // Renderizar gráficas después de que el DOM actualice
+  // Poblar filtro gestor
+  dcSelGestorRender('');
+  // Tabla
+  dcRenderTablaGestores();
+  // Gráficas
   requestAnimationFrame(() => dcRenderCharts(zonasDist, pasosDist));
+}
+
+function dcRenderTablaGestores(){
+  const tipoObj = _dcTipoData;
+  if(!tipoObj) return;
+  const tbody = document.getElementById('dc-tabla-gestores');
+  if(!tbody) return;
+  const fecha = (_dcData||{}).fecha || '';
+  const gestores = tipoObj.gestores || [];
+  const totalTipo = tipoObj.total;
+  const filtrados = _dcFiltroGestor
+    ? gestores.filter(g=>g.gestor===_dcFiltroGestor)
+    : gestores;
+  const maxCant = Math.max(...filtrados.map(g=>g.cantidad), 1);
+
+  if(!filtrados.length){
+    tbody.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text3)">Sin gestores.</div>'; return;
+  }
+  tbody.innerHTML = `<table style="width:100%;border-collapse:collapse">
+    <thead><tr style="background:var(--bg3)">
+      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">#</th>
+      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">Gestor</th>
+      <th style="padding:8px 10px;font-size:11px;font-weight:700;color:var(--text3);text-align:center">Asignadas</th>
+      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left;min-width:180px">% del tipo</th>
+    </tr></thead>
+    <tbody>${filtrados.map((g,i)=>{
+      const pct = totalTipo ? (g.cantidad/totalTipo*100) : 0;
+      const barW = (g.cantidad/maxCant*100);
+      const color = i<3 && !_dcFiltroGestor ? 'var(--accent)' : 'var(--accent)';
+      const gesEsc = g.gestor.replace(/'/g,"\\'");
+      const tipoEsc = (_dcTipoActivo||'').replace(/'/g,"\\'");
+      return `<tr style="border-bottom:1px solid var(--border);cursor:pointer"
+        onclick="dcVerDetalle('${gesEsc}','${fecha}','${tipoEsc}')"
+        onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''">
+        <td style="padding:8px 12px;font-size:11px;color:var(--text3)">${i+1}</td>
+        <td style="padding:8px 12px;font-size:13px;font-weight:600">${g.gestor}</td>
+        <td style="padding:8px 10px;text-align:center;font-size:20px;font-weight:800;color:${color}">${g.cantidad.toLocaleString('es-CO')}</td>
+        <td style="padding:8px 12px">
+          <div style="display:flex;align-items:center;gap:8px">
+            <div style="flex:1;height:9px;background:var(--bg3);border-radius:5px;overflow:hidden">
+              <div style="height:100%;width:${barW.toFixed(1)}%;background:${color};border-radius:5px"></div>
+            </div>
+            <span style="font-size:11px;color:var(--text3);min-width:36px">${pct.toFixed(1)}%</span>
+          </div>
+        </td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+// ---- Filtro gestor (client-side) ----
+function dcSelGestorToggle(evt){
+  if(evt) evt.stopPropagation();
+  const drop = document.getElementById('dc-sel-gestor-drop');
+  if(!drop) return;
+  const isOpen = !drop.classList.contains('hidden');
+  ['zona','municipio','paso'].forEach(k=>document.getElementById(`dc-sel-${k}-drop`)?.classList.add('hidden'));
+  drop.classList.toggle('hidden', isOpen);
+  if(!isOpen) document.getElementById('dc-sel-gestor-q')?.focus();
+}
+
+function dcSelGestorFiltrar(q){ dcSelGestorRender(q); }
+
+function dcSelGestorRender(q){
+  const cont = document.getElementById('dc-sel-gestor-opts');
+  if(!cont) return;
+  const opts = _dcFiltroGestorOpts;
+  const filtered = q ? opts.filter(o=>o.toLowerCase().includes(q.toLowerCase())) : opts;
+  const sel = _dcFiltroGestor;
+  cont.innerHTML =
+    `<div class="icn-sel-opt${sel===''?' selected':''}" onclick="dcSelGestorSelect('')"><input type="radio" ${sel===''?'checked':''}>Todos</div>` +
+    filtered.map(o=>{
+      const esc = o.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+      return `<div class="icn-sel-opt${sel===o?' selected':''}" onclick="dcSelGestorSelect('${esc}')"><input type="radio" ${sel===o?'checked':''}>${o}</div>`;
+    }).join('');
+}
+
+function dcSelGestorSelect(val){
+  _dcFiltroGestor = val;
+  const lbl = document.getElementById('dc-sel-gestor-lbl');
+  if(lbl) lbl.textContent = val || 'Todos';
+  document.getElementById('dc-sel-gestor-btn')?.classList.toggle('active-filter', !!val);
+  document.getElementById('dc-sel-gestor-drop')?.classList.add('hidden');
+  const q = document.getElementById('dc-sel-gestor-q');
+  if(q) q.value = '';
+  dcSelGestorRender('');
+  dcRenderTablaGestores(); // solo re-filtra tabla, sin API call
 }
 
 function dcRenderCharts(zonasDist, pasosDist){
