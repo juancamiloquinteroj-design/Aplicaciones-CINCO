@@ -2220,43 +2220,13 @@ html,body{overflow-x:hidden;margin:0}
   <!-- ===== DAILY CANTIDADES ===== -->
   <div id="icn-mod-diario" class="hidden">
     <div class="card">
+
+      <!-- Pestañas por Tipo — ARRIBA de todo -->
       <div class="card-title" style="margin-bottom:10px">Daily Cantidades — En Trámite</div>
+      <div class="pt-tabs" id="dc-tabs" style="flex-wrap:wrap;gap:4px;margin-bottom:0"></div>
 
-      <!-- Barra de acciones -->
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-        <button class="btn-accion" id="dc-btn-importar" onclick="dcImportar()" style="padding:7px 18px;font-size:12px">⬆ Registrar snapshot</button>
-        <div style="display:flex;align-items:center;gap:5px">
-          <span style="font-size:11px;color:var(--text3)">Fecha:</span>
-          <select id="dc-sel-fecha" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);min-width:190px">
-            <option value="">Sin snapshots</option>
-          </select>
-        </div>
-        <div style="display:flex;align-items:center;gap:5px">
-          <span style="font-size:11px;color:var(--text3)">Zona:</span>
-          <select id="dc-sel-zona" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text)">
-            <option value="">Todas</option>
-          </select>
-        </div>
-        <div style="display:flex;align-items:center;gap:5px">
-          <span style="font-size:11px;color:var(--text3)">Municipio:</span>
-          <select id="dc-sel-municipio" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text)">
-            <option value="">Todos</option>
-          </select>
-        </div>
-        <div style="display:flex;align-items:center;gap:5px">
-          <span style="font-size:11px;color:var(--text3)">Paso:</span>
-          <select id="dc-sel-paso" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);max-width:220px">
-            <option value="">Todos</option>
-          </select>
-        </div>
-        <span id="dc-msg" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
-      </div>
-
-      <!-- Pestañas dinámicas por Tipo -->
-      <div class="pt-tabs" id="dc-tabs" style="flex-wrap:wrap;gap:4px;margin-bottom:16px"></div>
-
-      <!-- Contenido del tipo activo -->
-      <div id="dc-contenido">
+      <!-- Contenido (controles + gráficas + tabla) — debajo de las pestañas -->
+      <div id="dc-contenido" style="padding-top:16px">
         <div style="text-align:center;padding:40px;color:var(--text3);font-size:13px">
           Registre un snapshot para ver los datos.
         </div>
@@ -10972,10 +10942,12 @@ function icnIrAVista(vista){
 
 // ===== DAILY CANTIDADES =====
 let _dcFechas = [];
-let _dcData = null;   // resultado de /tipos-gestores
+let _dcData = null;
 let _dcTipoActivo = null;
 let _dcChZona = null;
 let _dcChPaso = null;
+let _dcFiltros    = {zona:'', municipio:'', paso:''};
+let _dcFiltroOpts = {zona:[], municipio:[], paso:[]};
 
 async function dcIniciar(){
   if(_dcFechas.length) return;
@@ -10986,13 +10958,17 @@ async function dcRefrescarFechas(){
   try {
     const data = await apiGet('/api/cantidades-diario/fechas');
     _dcFechas = data;
+    // Actualizar select si ya está en DOM
     const sel = document.getElementById('dc-sel-fecha');
-    sel.innerHTML = data.length
-      ? data.map(f=>`<option value="${f.fecha}">${f.fecha} · ${f.total.toLocaleString('es-CO')} sol.</option>`).join('')
-      : '<option value="">Sin snapshots — registre el primero</option>';
+    if(sel){
+      sel.innerHTML = data.length
+        ? data.map(f=>`<option value="${f.fecha}">${f.fecha} · ${f.total.toLocaleString('es-CO')} sol.</option>`).join('')
+        : '<option value="">Sin snapshots</option>';
+    }
     if(data.length) await dcCargar();
   } catch(e) {
-    document.getElementById('dc-msg').textContent = 'Error: ' + (e.message||e);
+    const msg = document.getElementById('dc-msg');
+    if(msg) msg.textContent = 'Error: ' + (e.message||e);
   }
 }
 
@@ -11011,36 +10987,76 @@ async function dcImportar(){
 }
 
 async function dcCargar(){
-  const fecha = document.getElementById('dc-sel-fecha').value;
+  const selFecha = document.getElementById('dc-sel-fecha');
+  const fecha = selFecha?.value || (_dcFechas.length ? _dcFechas[0].fecha : '');
   if(!fecha) return;
-  const zona      = document.getElementById('dc-sel-zona').value;
-  const municipio = document.getElementById('dc-sel-municipio').value;
-  const paso      = document.getElementById('dc-sel-paso').value;
   const msg = document.getElementById('dc-msg');
-  msg.textContent = 'Cargando…';
+  if(msg) msg.textContent = 'Cargando…';
   try {
     let qs = `?fecha=${fecha}`;
-    if(zona) qs += `&zona=${encodeURIComponent(zona)}`;
-    if(municipio) qs += `&municipio=${encodeURIComponent(municipio)}`;
-    if(paso) qs += `&paso=${encodeURIComponent(paso)}`;
+    if(_dcFiltros.zona)      qs += `&zona=${encodeURIComponent(_dcFiltros.zona)}`;
+    if(_dcFiltros.municipio) qs += `&municipio=${encodeURIComponent(_dcFiltros.municipio)}`;
+    if(_dcFiltros.paso)      qs += `&paso=${encodeURIComponent(_dcFiltros.paso)}`;
     _dcData = await apiGet('/api/cantidades-diario/tipos-gestores' + qs);
-    msg.textContent = '';
-    dcRenderFiltros(_dcData);
+    if(msg) msg.textContent = '';
+    dcRenderFiltroOpts(_dcData);
     dcRenderTabs(_dcData);
-  } catch(e) { msg.textContent = 'Error: ' + (e.message||e); }
+  } catch(e) { if(msg) msg.textContent = 'Error: ' + (e.message||e); }
 }
 
-function dcRenderFiltros(data){
-  const selZ = document.getElementById('dc-sel-zona');
-  const selM = document.getElementById('dc-sel-municipio');
-  const selP = document.getElementById('dc-sel-paso');
-  const curZ = selZ.value, curM = selM.value, curP = selP.value;
-  selZ.innerHTML = '<option value="">Todas las zonas</option>' +
-    (data.zonas||[]).map(z=>`<option value="${z}"${z===curZ?' selected':''}>${z}</option>`).join('');
-  selM.innerHTML = '<option value="">Todos los municipios</option>' +
-    (data.municipios||[]).map(m=>`<option value="${m}"${m===curM?' selected':''}>${m}</option>`).join('');
-  selP.innerHTML = '<option value="">Todos los pasos</option>' +
-    (data.pasos||[]).map(p=>`<option value="${p}"${p===curP?' selected':''}>${p}</option>`).join('');
+function dcRenderFiltroOpts(data){
+  _dcFiltroOpts.zona      = data.zonas      || [];
+  _dcFiltroOpts.municipio = data.municipios || [];
+  _dcFiltroOpts.paso      = data.pasos      || [];
+  ['zona','municipio','paso'].forEach(k => dcSelRender(k,''));
+}
+
+// ---- Filtros buscables Daily Cantidades ----
+function dcSelToggle(key, evt){
+  if(evt) evt.stopPropagation();
+  const drop = document.getElementById(`dc-sel-${key}-drop`);
+  if(!drop) return;
+  const isOpen = !drop.classList.contains('hidden');
+  ['zona','municipio','paso'].forEach(k=>document.getElementById(`dc-sel-${k}-drop`)?.classList.add('hidden'));
+  if(!isOpen){ drop.classList.remove('hidden'); document.getElementById(`dc-sel-${key}-q`)?.focus(); }
+}
+
+function dcSelSelect(key, val){
+  _dcFiltros[key] = val;
+  const lbl0 = key==='zona'?'Todas':'Todos';
+  const lbl = document.getElementById(`dc-sel-${key}-lbl`);
+  if(lbl) lbl.textContent = val || lbl0;
+  document.getElementById(`dc-sel-${key}-btn`)?.classList.toggle('active-filter', !!val);
+  document.getElementById(`dc-sel-${key}-drop`)?.classList.add('hidden');
+  const q = document.getElementById(`dc-sel-${key}-q`);
+  if(q) q.value = '';
+  dcSelRender(key, '');
+  dcCargar();
+}
+
+function dcSelFiltrar(key, q){ dcSelRender(key, q); }
+
+function dcSelRender(key, q){
+  const cont = document.getElementById(`dc-sel-${key}-opts`);
+  if(!cont) return;
+  const lbl0 = key==='zona'?'Todas':'Todos';
+  const opts = _dcFiltroOpts[key] || [];
+  const filtered = q ? opts.filter(o=>o.toLowerCase().includes(q.toLowerCase())) : opts;
+  const sel = _dcFiltros[key];
+  cont.innerHTML =
+    `<div class="icn-sel-opt${sel===''?' selected':''}" onclick="dcSelSelect('${key}','')"><input type="radio" ${sel===''?'checked':''}>${lbl0}</div>` +
+    filtered.map(o=>{
+      const esc = o.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+      return `<div class="icn-sel-opt${sel===o?' selected':''}" onclick="dcSelSelect('${key}','${esc}')"><input type="radio" ${sel===o?'checked':''}>${o}</div>`;
+    }).join('');
+}
+
+if(!window._dcSelOutside){
+  window._dcSelOutside = true;
+  document.addEventListener('click', e=>{
+    if(!e.target.closest('#dc-sel-wrap-zona,#dc-sel-wrap-municipio,#dc-sel-wrap-paso'))
+      ['zona','municipio','paso'].forEach(k=>document.getElementById(`dc-sel-${k}-drop`)?.classList.add('hidden'));
+  });
 }
 
 function dcRenderTabs(data){
@@ -11075,9 +11091,9 @@ function dcSelTipo(tipo){
 function dcRenderContenido(){
   const tipos = (_dcData||{}).tipos || [];
   const tipoObj = tipos.find(t=>t.tipo===_dcTipoActivo);
-  const fecha = document.getElementById('dc-sel-fecha').value;
+  const fecha = (_dcData||{}).fecha || '';
   const contenedor = document.getElementById('dc-contenido');
-  if(!tipoObj){ contenedor.innerHTML = ''; return; }
+  if(!tipoObj){ contenedor.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text3)">Sin solicitudes En Trámite en este snapshot.</div>'; return; }
 
   const gestores = tipoObj.gestores || [];
   const zonasDist = tipoObj.zonas_dist || [];
@@ -11085,7 +11101,54 @@ function dcRenderContenido(){
   const maxCant = Math.max(...gestores.map(g=>g.cantidad), 1);
   const totalTipo = tipoObj.total;
 
+  // Icono activo-filter si hay filtro aplicado
+  const pasoActivo = _dcFiltros.paso;
+
   contenedor.innerHTML = `
+    <!-- Barra de acciones -->
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <button class="btn-accion" id="dc-btn-importar" onclick="dcImportar()" style="padding:7px 18px;font-size:12px">⬆ Registrar snapshot</button>
+      <div style="display:flex;align-items:center;gap:5px">
+        <span style="font-size:11px;color:var(--text3)">Fecha:</span>
+        <select id="dc-sel-fecha" onchange="dcCargar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);min-width:190px">
+          ${_dcFechas.map(f=>`<option value="${f.fecha}"${f.fecha===fecha?' selected':''}>${f.fecha} · ${f.total.toLocaleString('es-CO')} sol.</option>`).join('')}
+        </select>
+      </div>
+      <span id="dc-msg" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
+    </div>
+    <!-- Filtros buscables -->
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+      <div class="icn-sel-wrap" id="dc-sel-wrap-zona">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Zona</div>
+        <button type="button" class="icn-sel-btn${_dcFiltros.zona?' active-filter':''}" id="dc-sel-zona-btn" onclick="dcSelToggle('zona',event)">
+          <span id="dc-sel-zona-lbl">${_dcFiltros.zona||'Todas'}</span><span style="opacity:.5;font-size:10px">▾</span>
+        </button>
+        <div class="icn-sel-drop hidden" id="dc-sel-zona-drop">
+          <input class="icn-sel-search" id="dc-sel-zona-q" placeholder="Buscar zona…" oninput="dcSelFiltrar('zona',this.value)">
+          <div class="icn-sel-opts" id="dc-sel-zona-opts"></div>
+        </div>
+      </div>
+      <div class="icn-sel-wrap" id="dc-sel-wrap-municipio">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Municipio</div>
+        <button type="button" class="icn-sel-btn${_dcFiltros.municipio?' active-filter':''}" id="dc-sel-municipio-btn" onclick="dcSelToggle('municipio',event)">
+          <span id="dc-sel-municipio-lbl">${_dcFiltros.municipio||'Todos'}</span><span style="opacity:.5;font-size:10px">▾</span>
+        </button>
+        <div class="icn-sel-drop hidden" id="dc-sel-municipio-drop">
+          <input class="icn-sel-search" id="dc-sel-municipio-q" placeholder="Buscar municipio…" oninput="dcSelFiltrar('municipio',this.value)">
+          <div class="icn-sel-opts" id="dc-sel-municipio-opts"></div>
+        </div>
+      </div>
+      <div class="icn-sel-wrap" id="dc-sel-wrap-paso">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Paso</div>
+        <button type="button" class="icn-sel-btn${_dcFiltros.paso?' active-filter':''}" id="dc-sel-paso-btn" onclick="dcSelToggle('paso',event)">
+          <span id="dc-sel-paso-lbl">${_dcFiltros.paso||'Todos'}</span><span style="opacity:.5;font-size:10px">▾</span>
+        </button>
+        <div class="icn-sel-drop hidden" id="dc-sel-paso-drop">
+          <input class="icn-sel-search" id="dc-sel-paso-q" placeholder="Buscar paso…" oninput="dcSelFiltrar('paso',this.value)">
+          <div class="icn-sel-opts" id="dc-sel-paso-opts"></div>
+        </div>
+      </div>
+    </div>
     <div style="font-size:12px;color:var(--text3);margin-bottom:14px">
       ${gestores.length} gestores &nbsp;·&nbsp;
       <strong style="color:var(--accent)">${totalTipo.toLocaleString('es-CO')}</strong> solicitudes En Trámite
@@ -11203,22 +11266,8 @@ function dcRenderCharts(zonasDist, pasosDist){
         if(!elements.length) return;
         const idx = elements[0].index;
         const pasoSel = pasoLabels[idx];
-        const sel = document.getElementById('dc-sel-paso');
-        if(!sel) return;
-        // Toggle: si ya está seleccionado ese paso, limpiar filtro
-        if(sel.value === pasoSel){
-          sel.value = '';
-        } else {
-          sel.value = pasoSel;
-          // Si no existe la opción aún, crearla
-          if(!Array.from(sel.options).find(o=>o.value===pasoSel)){
-            const opt = document.createElement('option');
-            opt.value = pasoSel; opt.textContent = pasoSel;
-            sel.appendChild(opt);
-            sel.value = pasoSel;
-          }
-        }
-        dcCargar();
+        // Toggle: mismo paso → limpiar; otro → aplicar
+        dcSelSelect('paso', _dcFiltros.paso === pasoSel ? '' : pasoSel);
       }
     );
   }
