@@ -11177,79 +11177,113 @@ function dcRenderContenido(){
     <!-- Dos gráficas -->
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
       <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px">
-        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px">Radicados por Zona</div>
-        <div style="position:relative;height:210px">
+        <div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px;text-align:center">Radicados por Zona</div>
+        <div style="position:relative;height:240px">
           <canvas id="dc-ch-zona"></canvas>
         </div>
       </div>
       <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px">
-        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Radicados por Paso <span style="font-weight:400;opacity:.6;text-transform:none">— clic filtra</span></div>
-        <div style="position:relative;height:${Math.max(140, pasosDist.length * 32)}px">
+        <div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px;text-align:center">Radicados por Paso <span style="font-weight:400;opacity:.6;text-transform:none">— clic filtra</span></div>
+        <div style="position:relative;height:${Math.max(160, pasosDist.length * 36)}px">
           <canvas id="dc-ch-paso"></canvas>
         </div>
       </div>
     </div>
 
-    <!-- Tabla gestores (se rellena por dcRenderTablaGestores) -->
+    <!-- Tabla zona-gestor (se rellena por dcRenderTablaZonaGestor) -->
     <div id="dc-tabla-gestores" style="overflow-x:auto"></div>`;
 
   // Poblar filtros API
   ['zona','municipio','paso'].forEach(k => dcSelRender(k,''));
   // Poblar filtro gestor
   dcSelGestorRender('');
-  // Tabla
-  dcRenderTablaGestores();
+  // Tabla zona-gestor
+  dcRenderTablaZonaGestor();
   // Gráficas
   requestAnimationFrame(() => dcRenderCharts(zonasDist, pasosDist));
 }
 
-function dcRenderTablaGestores(){
-  const tipoObj = _dcTipoData;
-  if(!tipoObj) return;
+async function dcRenderTablaZonaGestor(){
   const tbody = document.getElementById('dc-tabla-gestores');
   if(!tbody) return;
   const fecha = (_dcData||{}).fecha || '';
-  const gestores = tipoObj.gestores || [];
-  const totalTipo = tipoObj.total;
-  const filtrados = _dcFiltroGestor
-    ? gestores.filter(g=>g.gestor===_dcFiltroGestor)
-    : gestores;
-  const maxCant = Math.max(...filtrados.map(g=>g.cantidad), 1);
-
-  if(!filtrados.length){
-    tbody.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text3)">Sin gestores.</div>'; return;
+  const tipoEsc = encodeURIComponent(_dcTipoActivo||'');
+  tbody.innerHTML = '<div style="padding:20px;color:var(--text3);font-size:12px;text-align:center">Cargando…</div>';
+  let data;
+  try {
+    data = await apiGet(`/api/cantidades-diario/tabla-zona-gestor?fecha=${fecha}&tipo=${tipoEsc}`);
+  } catch(e) {
+    tbody.innerHTML = `<div style="padding:20px;color:var(--red);font-size:12px">Error cargando tabla: ${e.message||e}</div>`; return;
   }
-  tbody.innerHTML = `<table style="width:100%;border-collapse:collapse">
-    <thead><tr style="background:var(--bg3)">
-      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">#</th>
-      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left">Gestor</th>
-      <th style="padding:8px 10px;font-size:11px;font-weight:700;color:var(--text3);text-align:center">Asignadas</th>
-      <th style="padding:8px 12px;font-size:11px;font-weight:700;color:var(--text3);text-align:left;min-width:180px">% del tipo</th>
-    </tr></thead>
-    <tbody>${filtrados.map((g,i)=>{
-      const pct = totalTipo ? (g.cantidad/totalTipo*100) : 0;
-      const barW = (g.cantidad/maxCant*100);
-      const color = i<3 && !_dcFiltroGestor ? 'var(--accent)' : 'var(--accent)';
-      const gesEsc = g.gestor.replace(/'/g,"\\'");
-      const tipoEsc = (_dcTipoActivo||'').replace(/'/g,"\\'");
-      return `<tr style="border-bottom:1px solid var(--border);cursor:pointer"
-        onclick="dcVerDetalle('${gesEsc}','${fecha}','${tipoEsc}')"
-        onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''">
-        <td style="padding:8px 12px;font-size:11px;color:var(--text3)">${i+1}</td>
-        <td style="padding:8px 12px;font-size:13px;font-weight:600">${g.gestor}</td>
-        <td style="padding:8px 10px;text-align:center;font-size:20px;font-weight:800;color:${color}">${g.cantidad.toLocaleString('es-CO')}</td>
-        <td style="padding:8px 12px">
-          <div style="display:flex;align-items:center;gap:8px">
-            <div style="flex:1;height:9px;background:var(--bg3);border-radius:5px;overflow:hidden">
-              <div style="height:100%;width:${barW.toFixed(1)}%;background:${color};border-radius:5px"></div>
+
+  const zonas = data.zonas || [];
+  const hayAnterior = !!data.fecha_anterior;
+  const thSt = 'padding:9px 12px;font-size:11px;font-weight:700;color:#fff;background:#1F4E79;white-space:nowrap;position:sticky;top:0;border:1px solid #16375a';
+  const brd = '1px solid var(--border)';
+
+  let n = 0;
+  const filas = zonas.flatMap(z => z.gestores.map((g, gi) => ({...g, zona: z.zona, zonaTotal: z.total, zonaCount: z.gestores.length, esFirst: gi===0, num: ++n})));
+
+  if(!filas.length){
+    tbody.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text3)">Sin datos.</div>'; return;
+  }
+
+  const maxTotal = Math.max(...filas.map(f=>f.total), 1);
+  const fechaSnap = fecha;
+
+  tbody.innerHTML = `
+    <div style="font-size:11px;color:var(--text3);margin-bottom:8px">
+      <strong>En Trámite + Pendiente Gestión Usuario</strong>
+      ${hayAnterior ? ` · comparando con ${data.fecha_anterior}` : ''}
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead><tr>
+        <th style="${thSt};text-align:left;min-width:120px">Zona</th>
+        <th style="${thSt};text-align:center;width:36px">#</th>
+        <th style="${thSt};text-align:left;min-width:220px">Gestor</th>
+        <th style="${thSt};text-align:center;width:90px">Asignadas</th>
+        <th style="${thSt};text-align:center;width:90px">En Trámite</th>
+        <th style="${thSt};text-align:center;width:90px">Pend. Gestión</th>
+        ${hayAnterior ? `<th style="${thSt};text-align:center;width:80px">Nuevos</th>` : ''}
+        <th style="${thSt};text-align:left;min-width:160px">Distribución</th>
+      </tr></thead>
+      <tbody>${filas.map((f,i)=>{
+        const gesEsc = f.gestor.replace(/'/g,"\\'");
+        const tipoRaw = (_dcTipoActivo||'').replace(/'/g,"\\'");
+        const bgRow = i%2===0 ? 'var(--bg2)' : 'var(--bg)';
+        const bgZona = colorParaZona(f.zona)+'22';
+        const barW = (f.total/maxTotal*100).toFixed(1);
+        const zonaCell = f.esFirst
+          ? `<td rowspan="${f.zonaCount}" style="padding:8px 12px;vertical-align:middle;text-align:center;font-weight:700;font-size:11px;border:${brd};background:${bgZona};border-left:4px solid ${colorParaZona(f.zona)}">${f.zona}<br><span style="font-size:10px;font-weight:400;color:var(--text3)">${f.zonaTotal.toLocaleString('es-CO')} total</span></td>`
+          : '';
+        let nuevosTd = '';
+        if(hayAnterior){
+          const nv = f.nuevos;
+          const col = nv===null ? 'var(--text3)' : nv>0 ? '#16a34a' : nv<0 ? '#dc2626' : 'var(--text3)';
+          const txt = nv===null ? '—' : nv>0 ? `+${nv}` : String(nv);
+          nuevosTd = `<td style="padding:8px 10px;text-align:center;font-weight:700;color:${col};border:${brd}">${txt}</td>`;
+        }
+        return `<tr style="background:${bgRow};cursor:pointer"
+          onclick="dcVerDetalle('${gesEsc}','${fechaSnap}','${tipoRaw}')"
+          onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='${bgRow}'">
+          ${zonaCell}
+          <td style="padding:8px 10px;text-align:center;font-size:11px;color:var(--text3);border:${brd}">${f.num}</td>
+          <td style="padding:8px 12px;font-weight:600;border:${brd}">${f.gestor}</td>
+          <td style="padding:8px 10px;text-align:center;font-size:18px;font-weight:800;color:var(--accent);border:${brd}">${f.total.toLocaleString('es-CO')}</td>
+          <td style="padding:8px 10px;text-align:center;font-size:12px;color:var(--text2);border:${brd}">${f.en_tramite.toLocaleString('es-CO')}</td>
+          <td style="padding:8px 10px;text-align:center;font-size:12px;color:var(--text2);border:${brd}">${f.pend_gestion.toLocaleString('es-CO')}</td>
+          ${nuevosTd}
+          <td style="padding:8px 12px;border:${brd}">
+            <div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden">
+              <div style="height:100%;width:${barW}%;background:${colorParaZona(f.zona)};border-radius:4px"></div>
             </div>
-            <span style="font-size:11px;color:var(--text3);min-width:36px">${pct.toFixed(1)}%</span>
-          </div>
-        </td>
-      </tr>`;
-    }).join('')}</tbody>
-  </table>`;
+          </td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>`;
 }
+
+function dcRenderTablaGestores(){ dcRenderTablaZonaGestor(); }
 
 // ---- Filtro gestor (client-side) ----
 function dcSelGestorToggle(evt){
@@ -11325,8 +11359,9 @@ function dcRenderCharts(zonasDist, pasosDist){
   const textColor = getComputedStyle(document.documentElement).getPropertyValue('--text3').trim() || '#888';
 
   // Orden de flujo de pasos por tipo — igual que Cumplimiento Tiempos
+  // abt: top→bottom = Notif, Aplic.Cargos, Obs.Visita, Visita, Sol.Rev/Sellado, Sol.Servicio
   const DC_PASO_ORDEN = {
-    abt:  [/notif/i, /observ/i, /visita/i, /solicit/i],
+    abt:  [/notif/i, /aplicaci.*cargo/i, /observ/i, /visita/i, /sol.*revisi|sol.*sellado/i, /sol.*servicio.*energ|solicitud.*servicio/i],
     lbt:  [/documentaci.*spard|dibujo.*spard/i, /solicitud.*c.digo/i],
     pme:  [/entrega.*parametrizado/i, /parametrizaci/i, /entrega.*m.dulo/i, /solicitud.*factura/i],
     prt:  [/notif/i, /visita/i, /documentaci.*revisi|documentaci.*sellado/i, /plan.*trabajo/i, /solicitud.*c.digo.*spard/i, /solicitud.*revisi.*aprobaci.*plano/i, /solicitud.*factura/i, /solicitud.*factib/i],
@@ -11355,7 +11390,9 @@ function dcRenderCharts(zonasDist, pasosDist){
   const zonasOrd = [...zonasDist].sort((a,b)=>b.cantidad-a.cantidad);
   const pasosOrd = [...pasosDist].sort((a,b)=>getPasoIdx(a)-getPasoIdx(b));
 
-  // Plugin datalabels inline
+  // Plugin datalabels inline — etiquetas siempre oscuras (negras)
+  const dark = document.documentElement.getAttribute('data-theme')==='dark';
+  const labelColor = dark ? '#e2e8f0' : '#111111';
   const datalabelsPlugin = {
     id:'dcDL',
     afterDatasetsDraw(chart){
@@ -11366,8 +11403,8 @@ function dcRenderCharts(zonasDist, pasosDist){
           const val = ds.data[idx];
           if(!val) return;
           ctx.save();
-          ctx.fillStyle = textColor;
-          ctx.font = 'bold 10px sans-serif';
+          ctx.fillStyle = labelColor;
+          ctx.font = 'bold 11px sans-serif';
           if(isH){
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
@@ -11404,7 +11441,19 @@ function dcRenderCharts(zonasDist, pasosDist){
         options:{
           responsive:true, maintainAspectRatio:false,
           plugins:{ legend:{display:false},
-            tooltip:{callbacks:{label: ctx=>` ${ctx.parsed.y.toLocaleString('es-CO')} sol.`}} },
+            tooltip:{
+              callbacks:{
+                title: items => items[0]?.label || '',
+                label: ctx => ` ${ctx.parsed.y.toLocaleString('es-CO')} solicitudes`,
+                afterBody: items => {
+                  const zona = items[0]?.label;
+                  const gpz = (_dcTipoData?.gestores_por_zona||{})[zona]||[];
+                  if(!gpz.length) return [];
+                  return ['', ...gpz.slice(0,8).map(g=>`  ${g.gestor}: ${g.cantidad.toLocaleString('es-CO')}`)];
+                }
+              }
+            }
+          },
           scales:{
             x:{ ticks:{font:{size:9},color:textColor, maxRotation:35, minRotation:0},
                 grid:{display:false} },
@@ -11438,12 +11487,12 @@ function dcRenderCharts(zonasDist, pasosDist){
         options:{
           indexAxis:'y', responsive:true, maintainAspectRatio:false,
           plugins:{ legend:{display:false},
-            tooltip:{callbacks:{label: ctx=>` ${ctx.parsed.x.toLocaleString('es-CO')} sol.`}} },
+            tooltip:{callbacks:{label: ctx=>` ${ctx.parsed.x.toLocaleString('es-CO')} solicitudes`}} },
           scales:{
-            x:{ beginAtZero:true, max: Math.ceil(maxP*1.2),
+            x:{ beginAtZero:true, max: Math.ceil(maxP*1.25),
                 ticks:{font:{size:10},color:textColor},
                 grid:{color:'rgba(128,128,128,.1)'} },
-            y:{ ticks:{font:{size:10},color:textColor, padding:4}, grid:{display:false} }
+            y:{ ticks:{font:{size:10},color:textColor, padding:6}, grid:{display:false} }
           },
           onClick(evt, elements){
             if(!elements.length) return;
