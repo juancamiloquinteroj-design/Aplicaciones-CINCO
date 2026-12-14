@@ -2240,6 +2240,7 @@ html,body{overflow-x:hidden;margin:0}
         <div id="dc-modal-sub" style="font-size:12px;color:var(--text3);margin-bottom:8px"></div>
         <div style="overflow:auto;flex:1" id="dc-modal-cuerpo"></div>
         <div class="tm-modal-botones" style="justify-content:flex-end">
+          <button id="dc-modal-dl-btn" class="btn-theme" style="width:auto;padding:8px 18px;display:none" onclick="dcDescargarDetalle()">↓ Descargar</button>
           <button class="btn-theme" style="width:auto;padding:8px 18px" onclick="dcCerrarModal()">Cerrar</button>
         </div>
       </div>
@@ -10989,7 +10990,7 @@ async function dcImportar(){
   } finally { btn.disabled = false; }
 }
 
-async function dcCargar(){
+async function dcCargar(soloContenido=false){
   const selFecha = document.getElementById('dc-sel-fecha');
   const fecha = selFecha?.value || (_dcFechas.length ? _dcFechas[0].fecha : '');
   if(!fecha) return;
@@ -11003,7 +11004,11 @@ async function dcCargar(){
     _dcData = await apiGet('/api/cantidades-diario/tipos-gestores' + qs);
     if(msg) msg.textContent = '';
     dcRenderFiltroOpts(_dcData);
-    dcRenderTabs(_dcData);
+    if(soloContenido){
+      dcRenderContenido();
+    } else {
+      dcRenderTabs(_dcData);
+    }
   } catch(e) { if(msg) msg.textContent = 'Error: ' + (e.message||e); }
 }
 
@@ -11034,7 +11039,7 @@ function dcSelSelect(key, val){
   const q = document.getElementById(`dc-sel-${key}-q`);
   if(q) q.value = '';
   dcSelRender(key, '');
-  dcCargar();
+  dcCargar(true);
 }
 
 function dcSelFiltrar(key, q){ dcSelRender(key, q); }
@@ -11227,20 +11232,95 @@ function dcRenderTablaZonaGestor(tipoObj){
   const thSt = 'padding:6px 10px;font-size:11px;font-weight:700;color:var(--text);background:var(--bg3);white-space:nowrap;width:1%;position:sticky;top:0;border:1px solid var(--border)';
   const brd = '1px solid var(--border)';
 
-  let n = 0;
-  const filas = zonas.flatMap(z => z.gestores.map((g, gi) => ({...g, zona: z.zona, zonaTotal: z.total, zonaCount: z.gestores.length, esFirst: gi===0, num: ++n})));
-
-  if(!filas.length){
+  if(!zonas.some(z=>z.gestores.length)){
     tbody.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text3)">Sin datos.</div>'; return;
   }
 
   const fechaSnap = (_dcData||{}).fecha || '';
-
-  const nColBase = 6 + (hayAnterior ? 1 : 0); // Zona,#,Gestor,EnTramite,PendGestion,Total [+Nuevos]
+  const fmtD = v => v==null ? '—' : v;
+  const fmtP = v => v==null ? '—' : (v%1===0 ? v : v.toFixed(1));
   const thG = `${thSt};text-align:center;border-bottom:1px solid var(--border)`;
+
+  let n = 0;
+  let tableRowsHtml = '';
+  zonas.forEach((z, zi) => {
+    const zColor = _dcColorZona(z.zona);
+    const bgZona = zColor+'22';
+    const bgZonaTot = zColor+'33';
+    const zonaCount = z.gestores.length + 1; // +1 para fila de total
+
+    // Totales de zona
+    const zt_et  = z.gestores.reduce((s,g)=>s+g.en_tramite,0);
+    const zt_pg  = z.gestores.reduce((s,g)=>s+g.pend_gestion,0);
+    const zt_tot = z.gestores.reduce((s,g)=>s+g.total,0);
+    const _dmax  = z.gestores.reduce((m,g)=>g.dias_max!=null?Math.max(m,g.dias_max):-Infinity,-Infinity);
+    const _dmin  = z.gestores.reduce((m,g)=>g.dias_min!=null?Math.min(m,g.dias_min):Infinity,Infinity);
+    const zt_dmax = isFinite(_dmax) ? _dmax : null;
+    const zt_dmin = isFinite(_dmin) ? _dmin : null;
+    const wtsum  = z.gestores.reduce((s,g)=>g.dias_prom!=null&&g.en_tramite>0?s+g.dias_prom*g.en_tramite:s,0);
+    const wtet   = z.gestores.reduce((s,g)=>g.dias_prom!=null&&g.en_tramite>0?s+g.en_tramite:s,0);
+    const zt_prom = wtet>0 ? Math.round(wtsum/wtet*10)/10 : null;
+    const zt_dc  = zt_prom==null?'var(--text3)':zt_prom<=7?'#16a34a':zt_prom<=30?'#d97706':'#dc2626';
+    const zt_delta = hayAnterior ? z.gestores.reduce((s,g)=>s+(g.delta??0),0) : null;
+
+    const zonaCell = `<td rowspan="${zonaCount}" style="padding:8px 14px;vertical-align:middle;text-align:center;font-weight:800;font-size:14px;border:${brd};background:${bgZona};border-left:4px solid ${zColor};white-space:nowrap;width:1%">${z.zona}<br><span style="font-size:10px;font-weight:400;color:var(--text3)">${z.total.toLocaleString('es-CO')}</span></td>`;
+
+    z.gestores.forEach((g, gi) => {
+      n++;
+      const gesEsc = g.gestor.replace(/'/g,"\\'");
+      const tipoRaw = (_dcTipoActivo||'').replace(/'/g,"\\'");
+      const bgRow = 'var(--bg)';
+      const sepTop = gi===0 && zi>0 ? ';border-top:2px solid var(--text3)' : '';
+      const td = (content, extra='') => `<td style="padding:5px 9px;text-align:center;border:${brd};white-space:nowrap;width:1%${sepTop}${extra}">${content}</td>`;
+      const dColor = g.dias_prom==null?'var(--text3)':g.dias_prom<=7?'#16a34a':g.dias_prom<=30?'#d97706':'#dc2626';
+      let nuevosTd = '';
+      if(hayAnterior){
+        const nv = g.delta;
+        const col = nv===null?'var(--text3)':nv>0?'#16a34a':nv<0?'#dc2626':'var(--text3)';
+        const txt = nv===null?'—':nv>0?`+${nv}`:String(nv);
+        nuevosTd = td(`<span style="font-weight:700;color:${col}">${txt}</span>`);
+      }
+      tableRowsHtml += `<tr style="background:${bgRow};cursor:pointer"
+        onclick="dcVerDetalle('${gesEsc}','${fechaSnap}','${tipoRaw}')"
+        onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='${bgRow}'">
+        ${gi===0 ? zonaCell : ''}
+        ${td(n, ';color:var(--text3)')}
+        <td style="padding:5px 9px;font-weight:600;border:${brd};white-space:nowrap;width:1%;text-align:left${sepTop}">${g.gestor}</td>
+        ${td(g.en_tramite.toLocaleString('es-CO'), ';color:var(--text2)')}
+        ${td(g.pend_gestion.toLocaleString('es-CO'), ';color:var(--text2)')}
+        ${td(`<span style="font-weight:700">${g.total.toLocaleString('es-CO')}</span>`)}
+        ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(g.dias_max)}</span>`)}
+        ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(g.dias_min)}</span>`)}
+        ${td(`<span style="font-weight:700;color:${dColor}">${fmtP(g.dias_prom)}</span>`)}
+        ${nuevosTd}
+      </tr>`;
+    });
+
+    // Fila de total de zona
+    const tdTot = (c,ex='') => `<td style="padding:5px 9px;text-align:center;border:${brd};background:${bgZonaTot};font-weight:700;white-space:nowrap;width:1%${ex}">${c}</td>`;
+    let nuevosTotTd = '';
+    if(hayAnterior){
+      const col = zt_delta===null?'var(--text3)':zt_delta>0?'#16a34a':zt_delta<0?'#dc2626':'var(--text3)';
+      const txt = zt_delta===null?'—':zt_delta>0?`+${zt_delta}`:String(zt_delta);
+      nuevosTotTd = tdTot(`<span style="color:${col}">${txt}</span>`);
+    }
+    tableRowsHtml += `<tr>
+      ${tdTot('', ';font-size:10px;color:var(--text3)')}
+      <td style="padding:5px 9px;font-weight:700;font-size:11px;border:${brd};background:${bgZonaTot};white-space:nowrap;width:1%;text-align:left;color:var(--text3)">Total ${z.zona}</td>
+      ${tdTot(zt_et.toLocaleString('es-CO'), ';color:var(--text2)')}
+      ${tdTot(zt_pg.toLocaleString('es-CO'), ';color:var(--text2)')}
+      ${tdTot(zt_tot.toLocaleString('es-CO'))}
+      ${tdTot(`<span style="color:${zt_dc}">${fmtD(zt_dmax)}</span>`)}
+      ${tdTot(`<span style="color:${zt_dc}">${fmtD(zt_dmin)}</span>`)}
+      ${tdTot(`<span style="color:${zt_dc}">${fmtP(zt_prom)}</span>`)}
+      ${nuevosTotTd}
+    </tr>`;
+  });
+
   tbody.innerHTML = `
-    <div style="font-size:10px;color:var(--text3);margin-bottom:6px">
-      En Trámite + Pendiente Gestión Usuario${hayAnterior ? ` · vs ${fechaAnt}` : ''}
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:12px">
+      <div style="font-size:10px;color:var(--text3)">En Trámite + Pendiente Gestión Usuario${hayAnterior ? ` · vs ${fechaAnt}` : ''}</div>
+      <button onclick="dcDescargarTabla()" style="font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer">↓ Descargar</button>
     </div>
     <div style="display:inline-block;overflow-x:auto;max-width:100%">
     <table style="border-collapse:collapse;font-size:11px;width:auto">
@@ -11261,46 +11341,42 @@ function dcRenderTablaZonaGestor(tipoObj){
           <th style="${thG}">Días Prom</th>
         </tr>
       </thead>
-      <tbody>${filas.map((f,i)=>{
-        const gesEsc = f.gestor.replace(/'/g,"\\'");
-        const tipoRaw = (_dcTipoActivo||'').replace(/'/g,"\\'");
-        const bgRow = 'var(--bg)';
-        const sepTop = f.esFirst && i>0 ? ';border-top:2px solid var(--text3)' : '';
-        const zColor = _dcColorZona(f.zona);
-        const bgZona = zColor+'22';
-        const td = (content, extra='') => `<td style="padding:5px 9px;text-align:center;border:${brd};white-space:nowrap;width:1%${sepTop}${extra}">${content}</td>`;
-        const zonaCell = f.esFirst
-          ? `<td rowspan="${f.zonaCount}" style="padding:8px 14px;vertical-align:middle;text-align:center;font-weight:800;font-size:14px;border:${brd};background:${bgZona};border-left:4px solid ${zColor};white-space:nowrap;width:1%">${f.zona}<br><span style="font-size:10px;font-weight:400;color:var(--text3)">${f.zonaTotal.toLocaleString('es-CO')}</span></td>`
-          : '';
-        const dColor = f.dias_prom==null?'var(--text3)':f.dias_prom<=7?'#16a34a':f.dias_prom<=30?'#d97706':'#dc2626';
-        const fmtD = v => v==null ? '—' : v;
-        const fmtP = v => v==null ? '—' : (v%1===0 ? v : v.toFixed(1));
-        let nuevosTd = '';
-        if(hayAnterior){
-          const nv = f.delta;
-          const col = nv===null?'var(--text3)':nv>0?'#16a34a':nv<0?'#dc2626':'var(--text3)';
-          const txt = nv===null?'—':nv>0?`+${nv}`:String(nv);
-          nuevosTd = td(`<span style="font-weight:700;color:${col}">${txt}</span>`);
-        }
-        return `<tr style="background:${bgRow};cursor:pointer"
-          onclick="dcVerDetalle('${gesEsc}','${fechaSnap}','${tipoRaw}')"
-          onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='${bgRow}'">
-          ${zonaCell}
-          ${td(f.num, ';color:var(--text3)')}
-          <td style="padding:5px 9px;font-weight:600;border:${brd};white-space:nowrap;width:1%;text-align:left${sepTop}">${f.gestor}</td>
-          ${td(f.en_tramite.toLocaleString('es-CO'), ';color:var(--text2)')}
-          ${td(f.pend_gestion.toLocaleString('es-CO'), ';color:var(--text2)')}
-          ${td(`<span style="font-weight:700">${f.total.toLocaleString('es-CO')}</span>`)}
-          ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(f.dias_max)}</span>`)}
-          ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(f.dias_min)}</span>`)}
-          ${td(`<span style="font-weight:700;color:${dColor}">${fmtP(f.dias_prom)}</span>`)}
-          ${nuevosTd}
-        </tr>`;
-      }).join('')}</tbody>
+      <tbody>${tableRowsHtml}</tbody>
     </table></div>`;
 }
 
 function dcRenderTablaGestores(){ dcRenderTablaZonaGestor(); }
+
+function dcDescargarTabla(gestor){
+  const tipoObj = _dcTipoData;
+  if(!tipoObj) return;
+  const tablaMap = tipoObj.tabla_zona_gestores || {};
+  const hayAnterior = !!(_dcData||{}).fecha_anterior;
+  const headers = ['Zona','Gestor','En Trámite','Pend. Gestión','Total','Días Max','Días Min','Días Prom'];
+  if(hayAnterior) headers.push('Nuevos');
+  let csv = '﻿';
+  csv += headers.join(';') + '\r\n';
+  Object.entries(tablaMap).forEach(([zona, gestores]) => {
+    const list = gestor ? gestores.filter(g=>g.gestor===gestor) : gestores;
+    list.forEach(g => {
+      const prom = g.dias_prom==null?'':g.dias_prom%1===0?g.dias_prom:g.dias_prom.toFixed(1);
+      const row = [zona, g.gestor, g.en_tramite, g.pend_gestion, g.total, g.dias_max??'', g.dias_min??'', prom];
+      if(hayAnterior) row.push(g.delta??'');
+      csv += row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';') + '\r\n';
+    });
+  });
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const tipo = (_dcTipoActivo||'tipos').replace(/[\s/]+/g,'-');
+  const fecha = (_dcData||{}).fecha||'';
+  a.download = `Cantidades${gestor?'-'+gestor.split(' ')[0]:''}${tipo?'-'+tipo:''}-${fecha}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 // ---- Filtro gestor (client-side) ----
 function dcSelGestorToggle(evt){
@@ -11532,11 +11608,14 @@ function dcRenderCharts(zonasDist, pasosDist){
   }
 }
 
+let _dcDetalleData = null;
 async function dcVerDetalle(gestor, fecha, tipo){
   document.getElementById('dc-modal').classList.remove('hidden');
   document.getElementById('dc-modal-titulo').textContent = gestor;
   document.getElementById('dc-modal-sub').textContent = `${tipo ? tipo + ' · ' : ''}Snapshot: ${fecha}`;
   document.getElementById('dc-modal-cuerpo').innerHTML = '<div style="padding:24px;color:var(--text3);font-size:13px;text-align:center">Cargando…</div>';
+  const dlBtn = document.getElementById('dc-modal-dl-btn');
+  if(dlBtn) dlBtn.style.display = 'none';
   try {
     // Sin filtro de estado: muestra En Trámite + Pendiente Gestión Usuario
     let qs = `/api/cantidades-diario/detalle-gestor?gestor=${encodeURIComponent(gestor)}&fecha=${fecha}`;
@@ -11547,6 +11626,8 @@ async function dcVerDetalle(gestor, fecha, tipo){
       document.getElementById('dc-modal-cuerpo').innerHTML = '<div style="padding:24px;color:var(--text3)">Sin solicitudes.</div>';
       return;
     }
+    _dcDetalleData = {gestor, fecha, tipo, filas};
+    if(dlBtn) dlBtn.style.display = '';
     const thSt = 'padding:8px 10px;font-size:11px;font-weight:700;color:var(--text3);background:var(--bg3);white-space:nowrap;position:sticky;top:0';
     document.getElementById('dc-modal-cuerpo').innerHTML = `
       <table style="width:100%;border-collapse:collapse;min-width:500px">
@@ -11584,6 +11665,28 @@ async function dcVerDetalle(gestor, fecha, tipo){
 
 function dcCerrarModal(){
   document.getElementById('dc-modal').classList.add('hidden');
+  _dcDetalleData = null;
+}
+
+function dcDescargarDetalle(){
+  if(!_dcDetalleData) return;
+  const {gestor, fecha, tipo, filas} = _dcDetalleData;
+  const headers = ['#','Radicado','Estado','Días','Zona','Municipio','Paso','Estado Paso'];
+  let csv = '﻿';
+  csv += headers.join(';') + '\r\n';
+  filas.forEach((f,i) => {
+    const row = [i+1, f.radicado||'', f.estado||'', f.dias_sin_cargue??'', f.zona||'', f.municipio||'', f.paso||'', f.estado_paso||''];
+    csv += row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';') + '\r\n';
+  });
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Detalle-${gestor.split(' ')[0]}-${tipo||'tipos'}-${fecha}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 // ===== FIN DAILY CANTIDADES =====
 
