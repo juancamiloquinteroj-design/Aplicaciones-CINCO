@@ -11236,52 +11236,67 @@ function dcRenderTablaZonaGestor(tipoObj){
 
   const fechaSnap = (_dcData||{}).fecha || '';
 
+  const nColBase = 6 + (hayAnterior ? 1 : 0); // Zona,#,Gestor,EnTramite,PendGestion,Total [+Nuevos]
+  const thG = `${thSt};text-align:center;border-bottom:1px solid var(--border)`;
   tbody.innerHTML = `
     <div style="font-size:10px;color:var(--text3);margin-bottom:6px">
-      En Trámite + Pendiente Gestión Usuario
-      ${hayAnterior ? ` · vs ${fechaAnt}` : ''}
+      En Trámite + Pendiente Gestión Usuario${hayAnterior ? ` · vs ${fechaAnt}` : ''}
     </div>
-    <table style="border-collapse:collapse;font-size:11px;width:auto;table-layout:auto">
-      <thead><tr>
-        <th style="${thSt};text-align:left">Zona</th>
-        <th style="${thSt};text-align:center">#</th>
-        <th style="${thSt};text-align:left">Gestor</th>
-        <th style="${thSt};text-align:center">Total</th>
-        <th style="${thSt};text-align:center">En Trámite</th>
-        <th style="${thSt};text-align:center">Pend. Gestión</th>
-        <th style="${thSt};text-align:center">Días (prom/min/máx)</th>
-        ${hayAnterior ? `<th style="${thSt};text-align:center">Nuevos</th>` : ''}
-      </tr></thead>
+    <div style="display:inline-block;overflow-x:auto;max-width:100%">
+    <table style="border-collapse:collapse;font-size:11px;width:auto">
+      <thead>
+        <tr>
+          <th style="${thSt};text-align:left" rowspan="2">Zona</th>
+          <th style="${thSt};text-align:center" rowspan="2">#</th>
+          <th style="${thSt};text-align:left" rowspan="2">Gestor</th>
+          <th style="${thSt};text-align:center" rowspan="2">En Trámite</th>
+          <th style="${thSt};text-align:center" rowspan="2">Pend. Gestión</th>
+          <th style="${thSt};text-align:center" rowspan="2">Total</th>
+          <th style="${thSt};text-align:center;border-bottom:1px solid var(--border)" colspan="3">Cantidad días</th>
+          ${hayAnterior ? `<th style="${thSt};text-align:center" rowspan="2">Nuevos</th>` : ''}
+        </tr>
+        <tr>
+          <th style="${thG}">Días Max</th>
+          <th style="${thG}">Días Min</th>
+          <th style="${thG}">Días Prom</th>
+        </tr>
+      </thead>
       <tbody>${filas.map((f,i)=>{
         const gesEsc = f.gestor.replace(/'/g,"\\'");
         const tipoRaw = (_dcTipoActivo||'').replace(/'/g,"\\'");
         const bgRow = i%2===0 ? 'var(--bg2)' : 'var(--bg)';
         const zColor = _dcColorZona(f.zona);
         const bgZona = zColor+'22';
+        const td = (content, extra='') => `<td style="padding:5px 9px;text-align:center;border:${brd};white-space:nowrap;width:1%${extra}">${content}</td>`;
         const zonaCell = f.esFirst
           ? `<td rowspan="${f.zonaCount}" style="padding:8px 14px;vertical-align:middle;text-align:center;font-weight:800;font-size:14px;border:${brd};background:${bgZona};border-left:4px solid ${zColor};white-space:nowrap;width:1%">${f.zona}<br><span style="font-size:10px;font-weight:400;color:var(--text3)">${f.zonaTotal.toLocaleString('es-CO')}</span></td>`
           : '';
+        const dColor = f.dias_prom==null?'var(--text3)':f.dias_prom<=7?'#16a34a':f.dias_prom<=30?'#d97706':'#dc2626';
+        const fmtD = v => v==null ? '—' : v;
+        const fmtP = v => v==null ? '—' : (v%1===0 ? v : v.toFixed(1));
         let nuevosTd = '';
         if(hayAnterior){
           const nv = f.delta;
-          const col = nv===null ? 'var(--text3)' : nv>0 ? '#16a34a' : nv<0 ? '#dc2626' : 'var(--text3)';
-          const txt = nv===null ? '—' : nv>0 ? `+${nv}` : String(nv);
-          nuevosTd = `<td style="padding:5px 8px;text-align:center;font-weight:700;color:${col};border:${brd};white-space:nowrap">${txt}</td>`;
+          const col = nv===null?'var(--text3)':nv>0?'#16a34a':nv<0?'#dc2626':'var(--text3)';
+          const txt = nv===null?'—':nv>0?`+${nv}`:String(nv);
+          nuevosTd = td(`<span style="font-weight:700;color:${col}">${txt}</span>`);
         }
         return `<tr style="background:${bgRow};cursor:pointer"
           onclick="dcVerDetalle('${gesEsc}','${fechaSnap}','${tipoRaw}')"
           onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='${bgRow}'">
           ${zonaCell}
-          <td style="padding:5px 8px;text-align:center;color:var(--text3);border:${brd};width:1%;white-space:nowrap">${f.num}</td>
-          <td style="padding:5px 10px;font-weight:600;border:${brd};white-space:nowrap;width:1%">${f.gestor}</td>
-          <td style="padding:5px 8px;text-align:center;font-weight:700;border:${brd};white-space:nowrap;width:1%">${f.total.toLocaleString('es-CO')}</td>
-          <td style="padding:5px 8px;text-align:center;color:var(--text2);border:${brd};white-space:nowrap;width:1%">${f.en_tramite.toLocaleString('es-CO')}</td>
-          <td style="padding:5px 8px;text-align:center;color:var(--text2);border:${brd};white-space:nowrap;width:1%">${f.pend_gestion.toLocaleString('es-CO')}</td>
-          <td style="padding:4px 8px;text-align:center;border:${brd};white-space:nowrap;width:1%;line-height:1.4">${f.dias_prom==null?'<span style="color:var(--text3)">—</span>':`<span style="font-weight:800;color:${f.dias_prom<=7?'#16a34a':f.dias_prom<=30?'#d97706':'#dc2626'}">${f.dias_prom%1===0?f.dias_prom:f.dias_prom.toFixed(1)}</span><br><span style="font-size:9px;color:var(--text3)">${f.dias_min??'—'} – ${f.dias_max??'—'}</span>`}</td>
+          ${td(f.num, ';color:var(--text3)')}
+          <td style="padding:5px 9px;font-weight:600;border:${brd};white-space:nowrap;width:1%;text-align:left">${f.gestor}</td>
+          ${td(f.en_tramite.toLocaleString('es-CO'), ';color:var(--text2)')}
+          ${td(f.pend_gestion.toLocaleString('es-CO'), ';color:var(--text2)')}
+          ${td(`<span style="font-weight:700">${f.total.toLocaleString('es-CO')}</span>`)}
+          ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(f.dias_max)}</span>`)}
+          ${td(`<span style="font-weight:700;color:${dColor}">${fmtD(f.dias_min)}</span>`)}
+          ${td(`<span style="font-weight:700;color:${dColor}">${fmtP(f.dias_prom)}</span>`)}
           ${nuevosTd}
         </tr>`;
       }).join('')}</tbody>
-    </table>`;
+    </table></div>`;
 }
 
 function dcRenderTablaGestores(){ dcRenderTablaZonaGestor(); }
