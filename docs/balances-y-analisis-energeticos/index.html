@@ -2154,6 +2154,7 @@ html,body{overflow-x:hidden;margin:0}
       </div>
       <div style="display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap">
         <button id="icn-inf-btn" class="btn-accion" onclick="icnInfGenerar()" style="width:auto;padding:10px 22px;font-size:13px">⬇ Generar informe (.docx)</button>
+        <button id="icn-inf-daily-btn" class="btn-accion" onclick="icnInfGenerarDiario()" style="width:auto;padding:10px 22px;font-size:13px;background:var(--accent2,#5B9BD5)">⬇ Informe Daily (.docx)</button>
         <span id="icn-inf-msg" style="font-size:12px;color:var(--text3)"></span>
       </div>
       <div style="font-size:11px;color:var(--text3);margin-top:10px">Al abrir el archivo, Word pregunta si desea actualizar los campos: responda <b>Sí</b> para que la tabla de contenido quede con los números de página correctos.</div>
@@ -12359,6 +12360,37 @@ async function icnInfGenerar(){
     msg.textContent = e.name === 'AbortError'
       ? 'El servidor tardó demasiado en generar el informe. Intente de nuevo en un momento.'
       : 'Error: ' + e.message;
+  }finally{
+    btn.disabled = false;
+  }
+}
+async function icnInfGenerarDiario(){
+  if(DEMO){ alert('No disponible en modo demo.'); return; }
+  const msg = document.getElementById('icn-inf-msg');
+  const btn = document.getElementById('icn-inf-daily-btn');
+  const v = k => (document.getElementById(`icn-inf-${k}`)?.value || '').trim();
+  // Usar la fecha del snapshot activo en Daily Cantidades, o null para el último
+  const fechaSnap = (typeof _dcData !== 'undefined' && _dcData?.fecha) ? _dcData.fecha : null;
+  const body = {
+    fecha_snap: fechaSnap,
+    fecha_emision: v('fecha') || null,
+    cliente: v('cliente'), codigo: v('codigo'), version: v('version'),
+    elaboro_nombre: v('elaboro-nombre'), elaboro_cargo: v('elaboro-cargo'),
+    reviso_nombre:  v('reviso-nombre'),  reviso_cargo: v('reviso-cargo'),
+    aprobo_nombre:  v('aprobo-nombre'),  direccion: v('direccion'), telefono: v('telefono'),
+  };
+  btn.disabled = true; msg.textContent = 'Generando informe Daily…';
+  try{
+    const res = await fetchConTimeout(`${API_BASE_URL}/api/cantidades-diario/informe`, {
+      method: 'POST', headers: {...authHeaders(), 'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    }, 60000);
+    if(!res.ok){ const d = await res.json().catch(()=>null); throw new Error((d && d.detail) || 'No se pudo generar el informe.'); }
+    const blob = await res.blob();
+    const lbl = fechaSnap || 'Daily';
+    _expDescargarBlob(blob, `Informe Daily Cantidades ${lbl}.docx`);
+    msg.textContent = 'Informe Daily generado.';
+  }catch(e){
+    msg.textContent = e.name === 'AbortError' ? 'El servidor tardó demasiado.' : 'Error: ' + e.message;
   }finally{
     btn.disabled = false;
   }
