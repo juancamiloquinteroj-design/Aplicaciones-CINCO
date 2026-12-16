@@ -2350,7 +2350,7 @@ html,body{overflow-x:hidden;margin:0}
         </div>
         <div class="card" style="padding:14px" id="ep-wrap-ranking">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Ranking de Gestores</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" id="ep-ranking-tit">Ranking de Gestores</div>
             <div style="display:flex;gap:2px">
               <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-ranking','eval_personas_ranking',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
             </div>
@@ -11862,6 +11862,7 @@ let _epFiltroOpts = {zona:[], municipio:[], gestor:[], paso:[]};
 let _epDatosFecha = [];
 let _epDatosGestor = [];
 let _epDia = '';          // día elegido en la tabla ('' = todo el período)
+let _epLimites = ['',''];
 let _epTabla = null;      // respuesta del backend que alimenta la tabla
 let _epDetalle = null;
 let _epSeq = 0;
@@ -11888,7 +11889,7 @@ async function epCargarFechasDisponibles(){
 }
 
 function epIniciar(){
-  if(!_epIniciado){ _epIniciado = true; epCargarFechasDisponibles().then(()=>epSetRango('30d')); }
+  if(!_epIniciado){ _epIniciado = true; epCargarFechasDisponibles().then(()=>{ _epDia = _epHastaDefecto; epSetRango('30d'); }); }
   else { epCargarDatos(); }
 }
 
@@ -12038,8 +12039,9 @@ async function epCargarDatos(){
       paso: d.filtros?.pasos || [],
     };
     ['zona','municipio','gestor','paso'].forEach(k=>epSelRender(k,''));
-    // Días del selector de la tabla; si el elegido quedó fuera del período, vuelve a "todo".
-    if(_epDia && !_epDatosFecha.some(r=>r.fecha===_epDia)) _epDia = '';
+    // Si el día elegido quedó fuera del período, pasa al último día del período.
+    _epLimites = [d.desde || '', d.hasta || ''];
+    if(_epDia && d.hasta && (_epDia < d.desde || _epDia > d.hasta)) _epDia = d.hasta;
     _epPintarDia();
     _epTabla = _epDia ? await _epGet('eval-personas', _epQs(_epDia, _epDia)) : d;
     if(seq !== _epSeq) return;
@@ -12058,13 +12060,12 @@ async function epCargarDatos(){
 function _epPintarDia(){
   const el = document.getElementById('ep-dia');
   if(el){
-    el.min = _epDatosFecha.length ? _epDatosFecha[0].fecha : '';
-    el.max = _epDatosFecha.length ? _epDatosFecha[_epDatosFecha.length-1].fecha : '';
+    el.min = _epLimites[0]; el.max = _epLimites[1];
     el.value = _epDia;
   }
   document.getElementById('ep-dia-todo')?.classList.toggle('active', !_epDia);
 }
-// ---- Día a evaluar (solo la tabla; las gráficas siguen con el período) ----
+// ---- Día a evaluar (tabla y ranking; Productividad Diaria sigue con el período) ----
 async function epSetDia(dia){
   _epDia = dia || '';
   const seq = ++_epSeq;
@@ -12077,7 +12078,7 @@ async function epSetDia(dia){
     if(seq !== _epSeq) return;
     _epTabla = d;
     if(st) st.style.display='none';
-    epRenderTabla();
+    epRenderRanking(); epRenderTabla();
   }catch(e){
     if(seq !== _epSeq) return;
     if(st){ st.textContent='Error: '+e.message; st.style.display='block'; }
@@ -12087,10 +12088,9 @@ async function epSetDia(dia){
 function epNavDia(delta){
   const dias = _epDatosFecha.map(r=>r.fecha);
   if(!dias.length) return;
-  const i = dias.indexOf(_epDia);
-  const n = i < 0 ? (delta < 0 ? dias.length-1 : 0) : i + delta;
-  if(n < 0 || n >= dias.length) return;
-  epSetDia(dias[n]);
+  const sig = !_epDia ? (delta < 0 ? dias[dias.length-1] : dias[0])
+    : delta < 0 ? dias.filter(f=>f < _epDia).pop() : dias.find(f=>f > _epDia);
+  if(sig) epSetDia(sig);
 }
 
 // Leyenda con el color real de cada serie (el generador global no lo pinta en gráficas mixtas).
@@ -12155,7 +12155,9 @@ function epRenderRanking(){
   if(_chEpRanking){ _chEpRanking.destroy(); _chEpRanking=null; }
   const stray = Chart.getChart(canvas); if(stray) stray.destroy();
 
-  const datos = _epDatosGestor.slice(0, 15);
+  const tit = document.getElementById('ep-ranking-tit');
+  if(tit) tit.textContent = 'Ranking de Gestores — '+(_epDia ? _epFechaLbl(_epDia) : 'todo el período');
+  const datos = (_epTabla?.por_gestor || []).filter(g=>g.total_respuestas || g.total_nuevos).slice(0, 15);
   if(!datos.length){ canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height); return; }
 
   const labels = datos.map(g=>g.gestor||'');
@@ -12205,15 +12207,12 @@ function epRenderTabla(){
     ? '<td style="padding:5px 9px;text-align:center;border:'+brd+';cursor:pointer'+(ex||'')+'" onclick="epVerDetalle('+i+',\''+met+'\')" title="Ver estos '+v+' radicados"><span style="font-weight:700;color:'+color+';text-decoration:underline dotted;text-underline-offset:3px">'+v.toLocaleString('es-CO')+'</span></td>'
     : td('0', ';color:var(--text3)'+(ex||''));
 
-  let html = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">';
-  html += '<div style="font-size:10px;color:var(--text3)">Respuestas por su <b>fecha real de respuesta</b>'
-       + (ft ? ' · En Trámite según la descarga del <b>'+_epFechaLbl(ft)+'</b>' : ' · Ese día no hubo descarga: sin dato de En Trámite')
-       + ' · Clic en un número para ver los radicados</div>';
+  let html = '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-bottom:6px">';
   html += '<button onclick="epExportarExcel()" style="font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer;white-space:nowrap">↓ Excel</button>';
   html += '</div><div style="display:inline-block;overflow-x:auto;max-width:100%">';
   html += '<table style="border-collapse:collapse;font-size:11px;width:auto"><thead><tr>';
   html += '<th style="'+thSt+'">#</th><th style="'+thSt+';text-align:left">Gestor</th>';
-  html += '<th style="'+thSt+'">Respuestas</th><th style="'+thSt+'">Nuevos</th><th style="'+thSt+'">En Trámite</th><th style="'+thSt+'" title="Respuestas menos nuevos: positivo = redujo su carga">Neto</th><th style="'+thSt+'" title="Promedio de días hábiles entre la llegada del radicado y su respuesta">Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span></th>';
+  html += '<th style="'+thSt+'">Respuestas</th><th style="'+thSt+'">Nuevos</th><th style="'+thSt+'" title="'+(ft ? 'Según la descarga del '+_epFechaLbl(ft) : 'Ese día no hubo descarga')+'">En Trámite</th><th style="'+thSt+'" title="Respuestas menos nuevos: positivo = redujo su carga">Neto</th><th style="'+thSt+'" title="Promedio de días hábiles entre la llegada del radicado y su respuesta">Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span></th>';
   if(!_epDia) html += '<th style="'+thSt+'">Resp./Día</th><th style="'+thSt+'">Nuevos/Día</th><th style="'+thSt+'" title="Días con al menos una respuesta">Días con Resp.</th>';
   html += '</tr></thead><tbody>';
   gs.forEach(function(g, i){
@@ -12271,7 +12270,7 @@ async function epExportarExcel(){
 // ---- Detalle: radicados detrás de un número ----
 const _EP_METRICAS = {respuestas:'Respuestas', nuevos:'Nuevos asignados', tramite:'En Trámite'};
 function _epColsDetalle(metrica){
-  const hora = f => f.fecha_hora ? f.fecha_hora.slice(0,16) : f.fecha+' (aprox.)';
+  const hora = f => f.fecha_hora ? f.fecha_hora.slice(0,16) : 'Entre '+f.rango;
   const comunes = [['Tipo', f=>f.tipo], ['Zona', f=>f.zona], ['Municipio', f=>f.municipio]];
   const quien = [['Gestor', f=>f.gestor], ['Gestor en la consulta', f=>f.gestor_consulta]];
   if(metrica==='respuestas') return [['Fecha respuesta', hora], ['Radicado', f=>f.radicado],
@@ -12315,7 +12314,7 @@ async function epVerDetalle(i, metrica){
     _epDetalle = {metrica, gestor, rows, cols};
     const th = 'padding:6px 8px;text-align:left;border-bottom:2px solid var(--border);background:var(--bg3);position:sticky;top:0;white-space:nowrap';
     let html = '<div style="font-size:11px;color:var(--text3);margin-bottom:4px"><b>'+rows.length+'</b> radicado(s)';
-    if(metrica==='respuestas' && rows.some(f=>f.estimada)) html += ' · "(aprox.)": el archivo no trae la fecha de respuesta; se usa el día de la descarga anterior';
+    if(metrica==='respuestas' && rows.some(f=>f.estimada)) html += ' · <b>'+rows.filter(f=>f.estimada).length+'</b> sin hora exacta ("Entre…"): el archivo diario no la trae al cambiar de paso; se cuentan en el primer día. Se corrige al cargar la consulta mensual de ese mes';
     if(rows.some(f=>f.gestor!==f.gestor_consulta)) html += ' · <span style="background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:3px">Resaltado</span>: la consulta muestra a otra persona';
     html += '</div><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th style="'+th+'">#</th>'+cols.map(c=>'<th style="'+th+'">'+c[0]+'</th>').join('')+'</tr></thead><tbody>';
     rows.forEach(function(f, k){
