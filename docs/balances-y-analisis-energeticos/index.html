@@ -12062,7 +12062,7 @@ function epRenderDiario(){
       responsive:true, maintainAspectRatio:false,
       layout:{padding:{top:20}},
       plugins:{
-        legend:{position:'bottom', labels:{font:{size:11}, boxWidth:14, padding:10}},
+        legend:{position:'bottom', labels:{font:{size:11}, boxWidth:16, boxHeight:12, padding:14, usePointStyle:false}},
         tooltip:{mode:'index', intersect:false, callbacks:{
           label:function(ctx){ return ctx.dataset.label+': '+Number(ctx.raw||0).toLocaleString('es-CO'); }
         }},
@@ -12109,7 +12109,7 @@ function epRenderRanking(){
       indexAxis:'y',
       responsive:true, maintainAspectRatio:false,
       plugins:{
-        legend:{position:'bottom', labels:{font:{size:11}, boxWidth:14, padding:10}},
+        legend:{position:'bottom', labels:{font:{size:11}, boxWidth:16, boxHeight:12, padding:14, usePointStyle:false}},
         tooltip:{mode:'index', intersect:false},
         datalabels:{display:false},
       },
@@ -12127,35 +12127,66 @@ function epRenderTabla(){
   if(!el) return;
   if(!_epDatosGestor.length){ el.innerHTML='<div style="text-align:center;padding:20px;color:var(--text3)">Sin datos para el período seleccionado</div>'; return; }
 
-  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg3)">';
-  html += '<th style="padding:6px 8px;text-align:left;border-bottom:2px solid var(--border)">#</th>';
-  html += '<th style="padding:6px 8px;text-align:left;border-bottom:2px solid var(--border)">Gestor</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Respuestas</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Nuevos</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">En Trámite</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Neto</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Resp./Día</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Nuevos/Día</th>';
-  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Días Activo</th>';
+  var fDesde = _epDatosFecha.length ? _epDatosFecha[0].fecha : '';
+  var fHasta = _epDatosFecha.length ? _epDatosFecha[_epDatosFecha.length-1].fecha : '';
+  var nDias = _epDatosFecha.length;
+  var brd = '1px solid var(--border)';
+  var thSt = 'padding:6px 10px;font-size:11px;font-weight:700;color:var(--text);background:var(--bg3);white-space:nowrap;text-align:center;position:sticky;top:0;border:'+brd;
+
+  var totResp = _epDatosGestor.reduce(function(s,g){return s+g.total_respuestas;},0);
+  var totNuev = _epDatosGestor.reduce(function(s,g){return s+g.total_nuevos;},0);
+  var totNeto = totResp - totNuev;
+
+  var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">';
+  html += '<div style="font-size:10px;color:var(--text3)">Comparando snapshots: <b>'+fDesde+'</b> → <b>'+fHasta+'</b> ('+nDias+' día'+(nDias!==1?'s':'')+')</div>';
+  html += '<button onclick="epExportarExcel()" style="font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer">↓ Excel</button>';
+  html += '</div>';
+  html += '<div style="display:inline-block;overflow-x:auto;max-width:100%">';
+  html += '<table style="border-collapse:collapse;font-size:11px;width:auto">';
+  html += '<thead><tr>';
+  html += '<th style="'+thSt+'">#</th>';
+  html += '<th style="'+thSt+';text-align:left">Gestor</th>';
+  html += '<th style="'+thSt+'">Respuestas</th>';
+  html += '<th style="'+thSt+'">Nuevos</th>';
+  html += '<th style="'+thSt+'">En Trámite<br><span style="font-size:9px;font-weight:400">(prom/día)</span></th>';
+  html += '<th style="'+thSt+'">Neto</th>';
+  html += '<th style="'+thSt+'">Resp./Día</th>';
+  html += '<th style="'+thSt+'">Nuevos/Día</th>';
+  html += '<th style="'+thSt+'">Días Activo</th>';
   html += '</tr></thead><tbody>';
   _epDatosGestor.forEach(function(g, i){
     var neto = g.total_respuestas - g.total_nuevos;
-    var netoColor = neto >= 0 ? '#06d6a0' : '#ef476f';
-    var bg = i%2===0 ? '' : 'background:var(--bg3)';
+    var netoColor = neto >= 0 ? '#16a34a' : '#dc2626';
     var esc = g.gestor.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-    html += '<tr style="'+bg+';cursor:pointer" onclick="epVerDetalle(\''+esc+'\')" title="Ver radicados que cambiaron de estado">';
-    html += '<td style="padding:5px 8px">'+(i+1)+'</td>';
-    html += '<td style="padding:5px 8px;font-weight:600;text-decoration:underline;color:var(--accent)">'+g.gestor+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right;font-weight:700;color:#06d6a0">'+g.total_respuestas.toLocaleString('es-CO')+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right;color:#4472C4">'+g.total_nuevos.toLocaleString('es-CO')+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right;color:#e67e22;font-weight:600">'+(g.prom_en_tramite||0)+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right;font-weight:700;color:'+netoColor+'">'+(neto>=0?'+':'')+neto+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right">'+g.prom_resp+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right">'+g.prom_nuevos+'</td>';
-    html += '<td style="padding:5px 8px;text-align:right">'+g.dias_activo+'</td>';
+    var bgRow = 'var(--bg)';
+    var td = function(c,ex){ return '<td style="padding:5px 9px;text-align:center;border:'+brd+';white-space:nowrap'+(ex||'')+'">' + c + '</td>'; };
+    html += '<tr style="background:'+bgRow+';cursor:pointer" onclick="epVerDetalle(\''+esc+'\')" title="Ver radicados que cambiaron de estado" onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\''+bgRow+'\'">';
+    html += td(i+1, ';color:var(--text3)');
+    html += '<td style="padding:5px 9px;font-weight:600;border:'+brd+';white-space:nowrap;text-align:left;color:var(--accent);text-decoration:underline">'+g.gestor+'</td>';
+    html += td('<span style="font-weight:700;color:#06d6a0">'+g.total_respuestas.toLocaleString('es-CO')+'</span>');
+    html += td('<span style="color:#4472C4">'+g.total_nuevos.toLocaleString('es-CO')+'</span>');
+    html += td('<span style="font-weight:600;color:#e67e22">'+(g.prom_en_tramite||0)+'</span>');
+    html += td('<span style="font-weight:700;color:'+netoColor+'">'+(neto>=0?'+':'')+neto+'</span>');
+    html += td(g.prom_resp);
+    html += td(g.prom_nuevos);
+    html += td(g.dias_activo);
     html += '</tr>';
   });
-  html += '</tbody></table>';
+  // Fila de totales
+  var tdT = function(c,ex){ return '<td style="padding:5px 9px;text-align:center;border:'+brd+';background:var(--bg3);font-weight:700;white-space:nowrap'+(ex||'')+'">' + c + '</td>'; };
+  var netoTotColor = totNeto >= 0 ? '#16a34a' : '#dc2626';
+  html += '<tr>';
+  html += tdT('', ';color:var(--text3)');
+  html += '<td style="padding:5px 9px;font-weight:700;font-size:11px;border:'+brd+';background:var(--bg3);white-space:nowrap;text-align:left;color:var(--text3)">Total ('+_epDatosGestor.length+' gestores)</td>';
+  html += tdT('<span style="color:#06d6a0">'+totResp.toLocaleString('es-CO')+'</span>');
+  html += tdT('<span style="color:#4472C4">'+totNuev.toLocaleString('es-CO')+'</span>');
+  html += tdT('—');
+  html += tdT('<span style="color:'+netoTotColor+'">'+(totNeto>=0?'+':'')+totNeto+'</span>');
+  html += tdT('—');
+  html += tdT('—');
+  html += tdT('—');
+  html += '</tr>';
+  html += '</tbody></table></div>';
   el.innerHTML = html;
 }
 
