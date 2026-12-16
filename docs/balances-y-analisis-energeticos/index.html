@@ -2290,6 +2290,16 @@ html,body{overflow-x:hidden;margin:0}
             <div class="icn-sel-opts" id="ep-sel-municipio-opts"></div>
           </div>
         </div>
+        <div class="icn-sel-wrap" id="ep-sel-wrap-paso">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Paso</div>
+          <button type="button" class="icn-sel-btn" id="ep-sel-paso-btn" onclick="epSelToggle('paso',event)">
+            <span id="ep-sel-paso-lbl">Todos</span><span style="opacity:.5;font-size:10px">▾</span>
+          </button>
+          <div class="icn-sel-drop hidden" id="ep-sel-paso-drop">
+            <input class="icn-sel-search" id="ep-sel-paso-q" placeholder="Buscar paso…" oninput="epSelFiltrar('paso',this.value)">
+            <div class="icn-sel-opts" id="ep-sel-paso-opts"></div>
+          </div>
+        </div>
         <div class="icn-sel-wrap" id="ep-sel-wrap-gestor">
           <div style="font-size:11px;color:var(--text3);margin-bottom:3px">Gestor</div>
           <div style="display:inline-flex;align-items:center;gap:3px;position:relative">
@@ -2322,7 +2332,7 @@ html,body{overflow-x:hidden;margin:0}
           <input type="date" id="ep-hasta-vis" class="form-select" style="min-width:130px;font-size:12px" onchange="epCustomRango()">
         </div>
         <span style="margin-left:6px;border-left:1px solid var(--border);height:18px"></span>
-        <button id="ep-btn-etiquetas" class="icn-chip" onclick="epToggleDatalabels()" title="Mostrar/ocultar etiquetas en las gráficas">Etiquetas</button>
+        <button id="ep-btn-etiquetas" class="icn-chip active" onclick="epToggleDatalabels()" title="Mostrar/ocultar etiquetas en las gráficas">Etiquetas</button>
       </div>
 
       <!-- Charts -->
@@ -2359,6 +2369,16 @@ html,body{overflow-x:hidden;margin:0}
         </div>
         <div id="ep-kpi" style="margin-bottom:12px"></div>
         <div id="ep-tabla-gestor" style="overflow-x:auto"></div>
+      </div>
+
+      <!-- Detalle radicados cambiados -->
+      <div class="card hidden" id="ep-detalle-wrap" style="padding:14px;margin-top:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <div style="font-size:13px;font-weight:700;color:var(--text1)">Radicados que cambiaron de estado — <span id="ep-det-gestor"></span></div>
+          <button type="button" class="be-modo-btn" onclick="document.getElementById('ep-detalle-wrap').classList.add('hidden')" style="font-size:11px;padding:4px 10px">Cerrar ✕</button>
+        </div>
+        <div id="ep-det-status" style="text-align:center;padding:12px;color:var(--text3);font-size:12px;display:none"></div>
+        <div id="ep-det-tabla" style="overflow-x:auto;max-height:400px;overflow-y:auto"></div>
       </div>
 
       <div id="ep-status" style="text-align:center;padding:20px;color:var(--text3);font-size:13px;display:none"></div>
@@ -11827,11 +11847,11 @@ function dcDescargarDetalle(){
 
 // ===== EVALUACIÓN DE PERSONAS =====
 let _epTipo = 'todos';
-let _epFiltros = {zona:'', municipio:'', gestor:''};
-let _epFiltroOpts = {zona:[], municipio:[], gestor:[]};
+let _epFiltros = {zona:'', municipio:'', gestor:'', paso:''};
+let _epFiltroOpts = {zona:[], municipio:[], gestor:[], paso:[]};
 let _epDatosFecha = [];
 let _epDatosGestor = [];
-let _epDatalabels = false;
+let _epDatalabels = true;
 let _chEpDiario = null;
 let _chEpRanking = null;
 let _epIniciado = false;
@@ -11846,10 +11866,10 @@ function epIrATipo(t){
   ['todos','abt','lbt','pme','prt','agpe','tri','cin','pro'].forEach(k=>{
     document.getElementById('ep-btn-'+k)?.classList.toggle('activo', k===t);
   });
-  _epFiltros = {zona:'', municipio:'', gestor:''};
-  ['zona','municipio','gestor'].forEach(k=>{
+  _epFiltros = {zona:'', municipio:'', gestor:'', paso:''};
+  ['zona','municipio','gestor','paso'].forEach(k=>{
     const lbl = document.getElementById('ep-sel-'+k+'-lbl');
-    if(lbl) lbl.textContent = k==='gestor'?'Todos':'Todas';
+    if(lbl) lbl.textContent = (k==='zona')?'Todas':'Todos';
     document.getElementById('ep-sel-'+k+'-btn')?.classList.remove('active-filter');
   });
   epCargarDatos();
@@ -11861,7 +11881,7 @@ function epSelToggle(key, evt){
   const drop = document.getElementById('ep-sel-'+key+'-drop');
   if(!drop) return;
   const isOpen = !drop.classList.contains('hidden');
-  ['zona','municipio','gestor'].forEach(k=>document.getElementById('ep-sel-'+k+'-drop')?.classList.add('hidden'));
+  ['zona','municipio','gestor','paso'].forEach(k=>document.getElementById('ep-sel-'+k+'-drop')?.classList.add('hidden'));
   if(!isOpen){ drop.classList.remove('hidden'); document.getElementById('ep-sel-'+key+'-q')?.focus(); }
 }
 function epSelSelect(key, val){
@@ -11948,6 +11968,7 @@ async function epCargarDatos(){
   if(_epFiltros.zona) qs.set('zona', _epFiltros.zona);
   if(_epFiltros.municipio) qs.set('municipio', _epFiltros.municipio);
   if(_epFiltros.gestor) qs.set('gestor', _epFiltros.gestor);
+  if(_epFiltros.paso) qs.set('paso', _epFiltros.paso);
   const desde = document.getElementById('ep-desde')?.value || '';
   const hasta = document.getElementById('ep-hasta')?.value || '';
   if(desde) qs.set('desde', desde);
@@ -11966,8 +11987,9 @@ async function epCargarDatos(){
       zona: d.filtros?.zonas || [],
       municipio: d.filtros?.municipios || [],
       gestor: d.filtros?.gestores || [],
+      paso: d.filtros?.pasos || [],
     };
-    ['zona','municipio','gestor'].forEach(k=>epSelRender(k,''));
+    ['zona','municipio','gestor','paso'].forEach(k=>epSelRender(k,''));
     if(st) st.style.display='none';
   }catch(e){
     if(st){ st.textContent='Error: '+e.message; st.style.display='block'; }
@@ -11986,6 +12008,7 @@ function epRenderKpis(){
   if(!el) return;
   const totalResp = _epDatosGestor.reduce((s,g)=>s+g.total_respuestas,0);
   const totalNuev = _epDatosGestor.reduce((s,g)=>s+g.total_nuevos,0);
+  const totalTram = _epDatosFecha.reduce((s,r)=>Math.max(s,r.en_tramite||0),0);
   const nDias = _epDatosFecha.length || 1;
   const promResp = (totalResp / nDias).toFixed(1);
   const promNuev = (totalNuev / nDias).toFixed(1);
@@ -12005,6 +12028,7 @@ function epRenderKpis(){
     +'<div style="padding:12px 16px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 0;background:var(--bg2)">'
     +met(totalResp.toLocaleString('es-CO'),'Respuestas','#06d6a0')+sep
     +met(totalNuev.toLocaleString('es-CO'),'Nuevos Asignados','#4472C4')+sep
+    +met(totalTram.toLocaleString('es-CO'),'En Trámite (últ.)','#e67e22')+sep
     +met((neto>=0?'+':'')+neto.toLocaleString('es-CO'),'Neto (Resp−Nuevos)',netoColor)+sep
     +met(promResp,'Resp./Día')+sep+met(promNuev,'Nuevos/Día')+sep
     +met(_epDatosGestor.length,'Gestores')
@@ -12022,14 +12046,17 @@ function epRenderDiario(){
   const labels = _epDatosFecha.map(r=>r.fecha);
   const resp = _epDatosFecha.map(r=>r.respuestas);
   const nuev = _epDatosFecha.map(r=>r.nuevos);
+  const tram = _epDatosFecha.map(r=>r.en_tramite||0);
   const _dl = _epDatalabels;
   const dlBar = {display:_dl, formatter:function(v){return v>0?v:'';}, color:'#1a1a1a', font:{weight:'bold',size:10}, anchor:'end', align:'top'};
+  const dlLine = {display:_dl, formatter:function(v){return v>0?v:'';}, color:'#e67e22', font:{weight:'bold',size:9}, anchor:'end', align:'top'};
 
   _chEpDiario = new Chart(canvas, {
     type:'bar',
     data:{ labels:labels, datasets:[
-      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', datalabels:dlBar},
-      {label:'Nuevos Asignados', data:nuev, backgroundColor:'#4472C4', datalabels:dlBar},
+      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', yAxisID:'y', datalabels:dlBar},
+      {label:'Nuevos Asignados', data:nuev, backgroundColor:'#4472C4', yAxisID:'y', datalabels:dlBar},
+      {label:'En Trámite (asignados)', data:tram, type:'line', yAxisID:'y1', borderColor:'#e67e22', backgroundColor:'rgba(230,126,34,0.1)', pointRadius:2, pointBackgroundColor:'#e67e22', borderWidth:2, fill:true, tension:0.3, datalabels:dlLine},
     ]},
     options:{
       responsive:true, maintainAspectRatio:false,
@@ -12043,7 +12070,8 @@ function epRenderDiario(){
       },
       scales:{
         x:{ticks:{font:{size:10}, maxRotation:45}},
-        y:{grace:'10%', ticks:{font:{size:11}}, title:{display:true, text:'Cantidad', font:{size:11}}},
+        y:{grace:'10%', ticks:{font:{size:11}}, title:{display:true, text:'Respuestas / Nuevos', font:{size:11}}},
+        y1:{position:'right', grace:'5%', ticks:{font:{size:10}, color:'#e67e22'}, title:{display:true, text:'En Trámite', font:{size:10}, color:'#e67e22'}, grid:{drawOnChartArea:false}},
       }
     }
   });
@@ -12104,6 +12132,7 @@ function epRenderTabla(){
   html += '<th style="padding:6px 8px;text-align:left;border-bottom:2px solid var(--border)">Gestor</th>';
   html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Respuestas</th>';
   html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Nuevos</th>';
+  html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">En Trámite</th>';
   html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Neto</th>';
   html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Resp./Día</th>';
   html += '<th style="padding:6px 8px;text-align:right;border-bottom:2px solid var(--border)">Nuevos/Día</th>';
@@ -12113,11 +12142,13 @@ function epRenderTabla(){
     var neto = g.total_respuestas - g.total_nuevos;
     var netoColor = neto >= 0 ? '#06d6a0' : '#ef476f';
     var bg = i%2===0 ? '' : 'background:var(--bg3)';
-    html += '<tr style="'+bg+';cursor:pointer" onclick="epSelSelect(\'gestor\',\''+g.gestor.replace(/'/g,"\\'")+'\')">';
+    var esc = g.gestor.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    html += '<tr style="'+bg+';cursor:pointer" onclick="epVerDetalle(\''+esc+'\')" title="Ver radicados que cambiaron de estado">';
     html += '<td style="padding:5px 8px">'+(i+1)+'</td>';
-    html += '<td style="padding:5px 8px;font-weight:600">'+g.gestor+'</td>';
+    html += '<td style="padding:5px 8px;font-weight:600;text-decoration:underline;color:var(--accent)">'+g.gestor+'</td>';
     html += '<td style="padding:5px 8px;text-align:right;font-weight:700;color:#06d6a0">'+g.total_respuestas.toLocaleString('es-CO')+'</td>';
     html += '<td style="padding:5px 8px;text-align:right;color:#4472C4">'+g.total_nuevos.toLocaleString('es-CO')+'</td>';
+    html += '<td style="padding:5px 8px;text-align:right;color:#e67e22;font-weight:600">'+(g.prom_en_tramite||0)+'</td>';
     html += '<td style="padding:5px 8px;text-align:right;font-weight:700;color:'+netoColor+'">'+(neto>=0?'+':'')+neto+'</td>';
     html += '<td style="padding:5px 8px;text-align:right">'+g.prom_resp+'</td>';
     html += '<td style="padding:5px 8px;text-align:right">'+g.prom_nuevos+'</td>';
@@ -12138,18 +12169,80 @@ async function epExportarExcel(){
     {header:'Gestor', key:'gestor', width:30},
     {header:'Respuestas', key:'resp', width:14},
     {header:'Nuevos', key:'nuev', width:14},
+    {header:'En Trámite (prom)', key:'tram', width:16},
     {header:'Neto', key:'neto', width:10},
     {header:'Resp./Día', key:'promR', width:12},
     {header:'Nuevos/Día', key:'promN', width:12},
     {header:'Días Activo', key:'dias', width:12},
   ];
   _epDatosGestor.forEach(function(g, i){
-    ws.addRow({n:i+1, gestor:g.gestor, resp:g.total_respuestas, nuev:g.total_nuevos, neto:g.total_respuestas-g.total_nuevos, promR:g.prom_resp, promN:g.prom_nuevos, dias:g.dias_activo});
+    ws.addRow({n:i+1, gestor:g.gestor, resp:g.total_respuestas, nuev:g.total_nuevos, tram:g.prom_en_tramite||0, neto:g.total_respuestas-g.total_nuevos, promR:g.prom_resp, promN:g.prom_nuevos, dias:g.dias_activo});
   });
   ws.getRow(1).font = {bold:true};
   var buf = await wb.xlsx.writeBuffer();
   var url = URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   var a = document.createElement('a'); a.href=url; a.download='evaluacion_personas.xlsx'; a.click(); URL.revokeObjectURL(url);
+}
+// ---- Detalle radicados por gestor ----
+async function epVerDetalle(gestor){
+  const wrap = document.getElementById('ep-detalle-wrap');
+  const lbl = document.getElementById('ep-det-gestor');
+  const st = document.getElementById('ep-det-status');
+  const tbl = document.getElementById('ep-det-tabla');
+  if(!wrap) return;
+  wrap.classList.remove('hidden');
+  if(lbl) lbl.textContent = gestor;
+  if(st){ st.textContent='Cargando…'; st.style.display='block'; }
+  if(tbl) tbl.innerHTML = '';
+  wrap.scrollIntoView({behavior:'smooth', block:'start'});
+
+  const qs = new URLSearchParams();
+  qs.set('gestor', gestor);
+  if(_epTipo && _epTipo !== 'todos') qs.set('tipo', _epTipo);
+  if(_epFiltros.zona) qs.set('zona', _epFiltros.zona);
+  if(_epFiltros.municipio) qs.set('municipio', _epFiltros.municipio);
+  if(_epFiltros.paso) qs.set('paso', _epFiltros.paso);
+  var desde = document.getElementById('ep-desde')?.value || '';
+  var hasta = document.getElementById('ep-hasta')?.value || '';
+  if(desde) qs.set('desde', desde);
+  if(hasta) qs.set('hasta', hasta);
+
+  try{
+    var r = await fetchConTimeout(API_BASE_URL+'/api/cantidades-diario/eval-personas/detalle?'+qs, {headers:authHeaders()});
+    if(!r.ok) throw new Error('Error '+r.status);
+    var d = await r.json();
+    var rows = d.radicados || [];
+    if(st) st.style.display='none';
+    if(!rows.length){ if(st){ st.textContent='Sin radicados con cambio de estado para este gestor'; st.style.display='block'; } return; }
+
+    var html = '<table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:var(--bg3)">';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Fecha</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Radicado</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Tipo</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Zona</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Municipio</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Paso Anterior</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Paso Actual</th>';
+    html += '</tr></thead><tbody>';
+    rows.forEach(function(r, i){
+      var bg = i%2===0 ? '' : 'background:var(--bg3)';
+      html += '<tr style="'+bg+'">';
+      html += '<td style="padding:4px 6px;white-space:nowrap">'+r.fecha+'</td>';
+      html += '<td style="padding:4px 6px;font-weight:600">'+r.radicado+'</td>';
+      html += '<td style="padding:4px 6px">'+r.tipo+'</td>';
+      html += '<td style="padding:4px 6px">'+r.zona+'</td>';
+      html += '<td style="padding:4px 6px">'+r.municipio+'</td>';
+      html += '<td style="padding:4px 6px;color:var(--text3)">'+r.paso_anterior+'</td>';
+      html += '<td style="padding:4px 6px;font-weight:600;color:#06d6a0">'+r.paso_actual+'</td>';
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    html += '<div style="text-align:right;font-size:10px;color:var(--text3);margin-top:4px">'+rows.length+' radicado(s)</div>';
+    if(tbl) tbl.innerHTML = html;
+  }catch(e){
+    if(st){ st.textContent='Error: '+e.message; st.style.display='block'; }
+    console.error('epVerDetalle',e);
+  }
 }
 // ===== FIN EVALUACIÓN DE PERSONAS =====
 
