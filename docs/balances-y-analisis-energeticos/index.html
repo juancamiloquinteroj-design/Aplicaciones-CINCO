@@ -7761,6 +7761,7 @@ html,body{overflow-x:hidden;margin:0}
  */
 const API_BASE_URL = 'https://murkiness-dairy-anagram.ngrok-free.dev';
 const FETCH_TIMEOUT_MS = 2500;      // datos: si no responde rápido, mejor caer a modo demo
+const ICN_TIMEOUT_MS = 60000;       // módulo ICN: no tiene modo demo, y con el servidor recargando CSV 2.5s no alcanza
 const AUTH_TIMEOUT_MS = 15000;      // login/cambio de clave: pasan por Centro de Mando (Supabase), más lento
 const BALANCE_TIMEOUT_MS = 15000;   // consumo/comparacion/movil-anual de Balances por Estructura: recalculan
                                      // dia por dia con TODOS los puntos de la estructura (ajustes, respaldo,
@@ -11109,7 +11110,7 @@ async function dcIniciar(){
 
 async function dcRefrescarFechas(){
   try {
-    const data = await apiGet('/api/cantidades-diario/fechas');
+    const data = await apiGet('/api/cantidades-diario/fechas', ICN_TIMEOUT_MS);
     _dcFechas = data;
     // Actualizar select si ya está en DOM
     const sel = document.getElementById('dc-sel-fecha');
@@ -11873,7 +11874,7 @@ let _epHastaDefecto = '';
 
 async function epCargarFechasDisponibles(){
   try{
-    const data = await apiGet('/api/cantidades-diario/fechas');
+    const data = await apiGet('/api/cantidades-diario/fechas', ICN_TIMEOUT_MS);
     _epFechas = data || [];
     // Lo trabajado en un día solo se ve completo en la descarga del día
     // siguiente (se descarga en la mañana): el último día evaluable es el
@@ -12007,7 +12008,7 @@ function _epRangoTabla(){
   return [document.getElementById('ep-desde')?.value || '', document.getElementById('ep-hasta')?.value || ''];
 }
 async function _epGet(ruta, qs){
-  const r = await fetchConTimeout(API_BASE_URL+'/api/cantidades-diario/'+ruta+'?'+qs, {headers:authHeaders()});
+  const r = await fetchConTimeout(API_BASE_URL+'/api/cantidades-diario/'+ruta+'?'+qs, {headers:authHeaders()}, ICN_TIMEOUT_MS);
   if(!r.ok) throw new Error('Error '+r.status);
   return r.json();
 }
@@ -13146,7 +13147,7 @@ async function _icnAbtRefrescarDeps(keys){
     const qs = new URLSearchParams({tipo:'abt'});
     if(_icnFiltros.zona)      qs.set('zona', _icnFiltros.zona);
     if(_icnFiltros.municipio) qs.set('municipio', _icnFiltros.municipio);
-    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/filtros?${qs}`, {headers:authHeaders()});
+    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/filtros?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
     if(!r.ok) return;
     const d = await r.json();
     const map = {zona: d.zonas||[], municipio: d.municipios||[], gestor: d.gestores||[]};
@@ -13202,7 +13203,7 @@ if(!window._icnSelOutside){
 
 async function icnAbtCargarFiltros(){
   try{
-    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/filtros?tipo=${_icnCtrVista||'abt'}`, {headers:authHeaders()});
+    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/filtros?tipo=${_icnCtrVista||'abt'}`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
     if(!r.ok) return;
     const d = await r.json();
     _icnFiltroOpts.zona       = d.zonas      || [];
@@ -13253,9 +13254,9 @@ async function icnAbtCargarDatos(){
 
   try{
     const [rMes, rGestor, rPaso] = await Promise.all([
-      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/resumen-mensual?${qs}`, {headers:authHeaders()}),
-      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qs}`, {headers:authHeaders()}),
-      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-paso?${qsPaso}`, {headers:authHeaders()}),
+      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/resumen-mensual?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS),
+      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS),
+      fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-paso?${qsPaso}`, {headers:authHeaders()}, ICN_TIMEOUT_MS),
     ]);
     if(!rMes.ok || !rGestor.ok || !rPaso.ok){
       const errMes  = !rMes.ok   ? `resumen ${rMes.status}`  : '';
@@ -13287,7 +13288,7 @@ async function icnAbtCargarDatos(){
       qsLM.set('hasta', lm);
       Object.entries(limQs).forEach(([k,v])=>qsLM.set(k,v));
       try{
-        const rLM = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qsLM}`, {headers:authHeaders()});
+        const rLM = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qsLM}`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
         if(rLM.ok){ const dLM = await rLM.json(); _icnAbtDatosGestorMes = dLM.gestores || []; }
       }catch(e){ console.warn('gestor-mes-kpi',e); }
     }
@@ -13337,7 +13338,7 @@ async function icnGestorCambiarMes(){
   Object.entries(_icnLimitesQs()).forEach(([k,v])=>qs.set(k,v));
 
   try{
-    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qs}`, {headers:authHeaders()});
+    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-gestor?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
     if(r.ok){ const d = await r.json(); _icnAbtDatosGestorMes = d.gestores || []; }
     _icnAbtUltimoMes = {anio: Number(lm.split('-')[0]), mes: Number(lm.split('-')[1])};
     const lbl = document.getElementById('icn-abt-lastmes-lbl');
@@ -13383,7 +13384,7 @@ function icnPasoAplicarPeriodo(){
   if(_icnFiltros.gestor)    qs.set('gestor',    _icnFiltros.gestor);
   Object.entries(_icnLimitesQs()).forEach(([k,v])=>qs.set(k,v));
 
-  fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-paso?${qs}`, {headers:authHeaders()})
+  fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/por-paso?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS)
     .then(r=>r.json())
     .then(d=>{
       _icnAbtDatosPaso = d.pasos || [];
@@ -14213,7 +14214,7 @@ async function icnAbtVerRadicados(gestor){
   if(hasta)     qs.set('hasta', hasta);
 
   try{
-    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/solicitudes?${qs}`, {headers:authHeaders()});
+    const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${_icnCtrVista||'abt'}/solicitudes?${qs}`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
     if(!r.ok) throw new Error(`HTTP ${r.status}`);
     const {filas} = await r.json();
     status.style.display = 'none';
@@ -14354,7 +14355,7 @@ async function _icnParamCargarPasos(){
   wrap.style.display = 'none';
   try{
     const listas = await Promise.all(_ICN_PARAM_TIPOS.map(async t=>{
-      const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${t.slug}/pasos-lista`, {headers:authHeaders()});
+      const r = await fetchConTimeout(`${API_BASE_URL}/api/cuentas-nuevas/${t.slug}/pasos-lista`, {headers:authHeaders()}, ICN_TIMEOUT_MS);
       if(!r.ok) throw new Error(r.status);
       return (await r.json()).pasos || [];
     }));
@@ -14970,7 +14971,7 @@ function cgcIrACliente(cuenta){
 // URL del túnel de Suplencias_App (Flask propio, corre local en el PC del
 // usuario) -- cambia si se reinicia el túnel, igual que API_BASE_URL del
 // backend de Pérdidas Técnicas; verificar acá si el iframe no carga.
-const SUPLENCIAS_URL = 'https://roll-lab-east-biological.trycloudflare.com';
+const SUPLENCIAS_URL = 'https://week-suffering-blackjack-collaborative.trycloudflare.com';
 let _suplenciasCargado = false;
 
 function entrarSuplencias(){
