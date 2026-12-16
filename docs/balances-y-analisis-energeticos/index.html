@@ -2370,10 +2370,10 @@ html,body{overflow-x:hidden;margin:0}
         <div style="display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
           <span style="font-size:11px;color:var(--text3)">Día a evaluar:</span>
           <button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia(-1)" title="Día anterior" style="width:22px;height:22px;font-size:10px">◀</button>
-          <select id="ep-dia" class="form-select" style="min-width:190px;font-size:12px" onchange="epSetDia(this.value)"><option value="">Todo el período</option></select>
+          <input type="date" id="ep-dia" class="form-select" style="min-width:140px;font-size:12px" onchange="epSetDia(this.value)" title="Elige el día en el calendario">
           <button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia(1)" title="Día siguiente" style="width:22px;height:22px;font-size:10px">▶</button>
+          <button type="button" id="ep-dia-todo" class="icn-chip active" onclick="epSetDia('')">Todo el período</button>
         </div>
-        <div id="ep-kpi" style="margin-bottom:12px"></div>
         <div id="ep-tabla-gestor" style="overflow-x:auto"></div>
       </div>
 
@@ -11862,7 +11862,7 @@ let _epFiltroOpts = {zona:[], municipio:[], gestor:[], paso:[]};
 let _epDatosFecha = [];
 let _epDatosGestor = [];
 let _epDia = '';          // día elegido en la tabla ('' = todo el período)
-let _epTabla = null;      // respuesta del backend que alimenta KPI + tabla
+let _epTabla = null;      // respuesta del backend que alimenta la tabla
 let _epDetalle = null;
 let _epSeq = 0;
 let _epDatalabels = true;
@@ -12040,12 +12040,7 @@ async function epCargarDatos(){
     ['zona','municipio','gestor','paso'].forEach(k=>epSelRender(k,''));
     // Días del selector de la tabla; si el elegido quedó fuera del período, vuelve a "todo".
     if(_epDia && !_epDatosFecha.some(r=>r.fecha===_epDia)) _epDia = '';
-    const sel = document.getElementById('ep-dia');
-    if(sel){
-      sel.innerHTML = '<option value="">Todo el período</option>' + _epDatosFecha.slice().reverse()
-        .map(r=>'<option value="'+r.fecha+'">'+_epFechaLbl(r.fecha)+' — '+r.respuestas+' resp.</option>').join('');
-      sel.value = _epDia;
-    }
+    _epPintarDia();
     _epTabla = _epDia ? await _epGet('eval-personas', _epQs(_epDia, _epDia)) : d;
     if(seq !== _epSeq) return;
     if(st) st.style.display='none';
@@ -12055,17 +12050,25 @@ async function epCargarDatos(){
     console.error('epCargarDatos',e);
     return;
   }
-  try{ epRenderKpis(); }catch(e){ console.error('epRenderKpis',e); }
   try{ epRenderDiario(); }catch(e){ console.error('epRenderDiario',e); }
   try{ epRenderRanking(); }catch(e){ console.error('epRenderRanking',e); }
   try{ epRenderTabla(); }catch(e){ console.error('epRenderTabla',e); }
 }
 
-// ---- Día a evaluar (solo KPI + tabla; las gráficas siguen con el período) ----
+function _epPintarDia(){
+  const el = document.getElementById('ep-dia');
+  if(el){
+    el.min = _epDatosFecha.length ? _epDatosFecha[0].fecha : '';
+    el.max = _epDatosFecha.length ? _epDatosFecha[_epDatosFecha.length-1].fecha : '';
+    el.value = _epDia;
+  }
+  document.getElementById('ep-dia-todo')?.classList.toggle('active', !_epDia);
+}
+// ---- Día a evaluar (solo la tabla; las gráficas siguen con el período) ----
 async function epSetDia(dia){
   _epDia = dia || '';
   const seq = ++_epSeq;
-  const sel = document.getElementById('ep-dia'); if(sel) sel.value = _epDia;
+  _epPintarDia();
   document.getElementById('ep-detalle-wrap')?.classList.add('hidden');
   const st = document.getElementById('ep-status');
   try{
@@ -12074,7 +12077,7 @@ async function epSetDia(dia){
     if(seq !== _epSeq) return;
     _epTabla = d;
     if(st) st.style.display='none';
-    epRenderKpis(); epRenderTabla();
+    epRenderTabla();
   }catch(e){
     if(seq !== _epSeq) return;
     if(st){ st.textContent='Error: '+e.message; st.style.display='block'; }
@@ -12088,41 +12091,6 @@ function epNavDia(delta){
   const n = i < 0 ? (delta < 0 ? dias.length-1 : 0) : i + delta;
   if(n < 0 || n >= dias.length) return;
   epSetDia(dias[n]);
-}
-
-// ---- KPI cards ----
-function epRenderKpis(){
-  const el = document.getElementById('ep-kpi');
-  if(!el || !_epTabla) return;
-  const gs = _epTabla.por_gestor || [];
-  const totalResp = gs.reduce((s,g)=>s+g.total_respuestas,0);
-  const totalNuev = gs.reduce((s,g)=>s+g.total_nuevos,0);
-  const totalTram = gs.reduce((s,g)=>s+g.en_tramite,0);
-  const nDias = _epTabla.dias_con_datos || 1;
-  const neto = totalResp - totalNuev;
-  const netoColor = neto >= 0 ? '#06d6a0' : '#ef476f';
-  const ft = _epTabla.fecha_tramite;
-  const sep = '<div style="width:1px;background:var(--border);align-self:stretch;margin:0 16px"></div>';
-  const met = function(val,label,color){
-    return '<div style="text-align:center;min-width:60px">'
-      +'<div style="font-size:22px;font-weight:800;line-height:1.1;color:'+(color||'var(--text1)')+'">'+val+'</div>'
-      +'<div style="font-size:10px;color:var(--text3);margin-top:2px;text-transform:uppercase;letter-spacing:.3px">'+label+'</div>'
-      +'</div>';
-  };
-  const titulo = _epDia ? 'Resumen del '+_epFechaLbl(_epDia)
-    : 'Resumen del Período ('+_epFechaLbl(_epTabla.desde)+' a '+_epFechaLbl(_epTabla.hasta)+')';
-  el.innerHTML = '<div style="border-radius:10px;overflow:hidden;border:1.5px solid var(--border)">'
-    +'<div style="background:var(--bg3);padding:7px 16px;border-bottom:1px solid var(--border)">'
-    +'<span style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">'+titulo+'</span>'
-    +'</div>'
-    +'<div style="padding:12px 16px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 0;background:var(--bg2)">'
-    +met(totalResp.toLocaleString('es-CO'),'Respuestas','#06d6a0')+sep
-    +met(totalNuev.toLocaleString('es-CO'),'Nuevos Asignados','#4472C4')+sep
-    +met(ft ? totalTram.toLocaleString('es-CO') : '—','En Trámite'+(ft ? ' (descarga '+ft.slice(8,10)+'/'+ft.slice(5,7)+')' : ' (sin descarga)'),'#e67e22')+sep
-    +met((neto>=0?'+':'')+neto.toLocaleString('es-CO'),'Neto (Resp−Nuevos)',netoColor)+sep
-    +(_epDia ? '' : met((totalResp/nDias).toFixed(1),'Resp./Día')+sep+met((totalNuev/nDias).toFixed(1),'Nuevos/Día')+sep)
-    +met(gs.length,'Gestores')
-    +'</div></div>';
 }
 
 // Leyenda con el color real de cada serie (el generador global no lo pinta en gráficas mixtas).
@@ -12162,6 +12130,7 @@ function epRenderDiario(){
     ]},
     options:{
       responsive:true, maintainAspectRatio:false,
+      onClick:(ev, els)=>{ if(els.length) epSetDia(_epDatosFecha[els[0].index].fecha); },
       layout:{padding:{top:20}},
       plugins:{
         legend:_epLeyenda(),
@@ -12229,6 +12198,7 @@ function epRenderTabla(){
   const sum = k => gs.reduce((s,g)=>s+g[k],0);
   const ft = _epTabla.fecha_tramite;
   const td = (c,ex) => '<td style="padding:5px 9px;text-align:center;border:'+brd+';white-space:nowrap'+(ex||'')+'">'+c+'</td>';
+  const dias = v => v==null ? '—' : v.toLocaleString('es-CO');
   const netoCol = n => n >= 0 ? '#16a34a' : '#dc2626';
   // Número con clic -> radicados que se están contando. i = -1: total.
   const num = (v,i,met,color,ex) => v
@@ -12243,7 +12213,7 @@ function epRenderTabla(){
   html += '</div><div style="display:inline-block;overflow-x:auto;max-width:100%">';
   html += '<table style="border-collapse:collapse;font-size:11px;width:auto"><thead><tr>';
   html += '<th style="'+thSt+'">#</th><th style="'+thSt+';text-align:left">Gestor</th>';
-  html += '<th style="'+thSt+'">Respuestas</th><th style="'+thSt+'">Nuevos</th><th style="'+thSt+'">En Trámite</th><th style="'+thSt+'">Neto</th>';
+  html += '<th style="'+thSt+'">Respuestas</th><th style="'+thSt+'">Nuevos</th><th style="'+thSt+'">En Trámite</th><th style="'+thSt+'" title="Respuestas menos nuevos: positivo = redujo su carga">Neto</th><th style="'+thSt+'" title="Promedio de días hábiles entre la llegada del radicado y su respuesta">Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span></th>';
   if(!_epDia) html += '<th style="'+thSt+'">Resp./Día</th><th style="'+thSt+'">Nuevos/Día</th><th style="'+thSt+'" title="Días con al menos una respuesta">Días con Resp.</th>';
   html += '</tr></thead><tbody>';
   gs.forEach(function(g, i){
@@ -12255,6 +12225,7 @@ function epRenderTabla(){
     html += num(g.total_nuevos, i, 'nuevos', '#4472C4');
     html += ft ? num(g.en_tramite, i, 'tramite', '#e67e22') : td('—');
     html += td('<span style="font-weight:700;color:'+netoCol(neto)+'">'+(neto>0?'+':'')+neto+'</span>');
+    html += td(dias(g.dias_resp));
     if(!_epDia) html += td(g.prom_resp)+td(g.prom_nuevos)+td(g.dias_activo);
     html += '</tr>';
   });
@@ -12264,6 +12235,8 @@ function epRenderTabla(){
   html += num(sum('total_respuestas'), -1, 'respuestas', '#059669', T)+num(sum('total_nuevos'), -1, 'nuevos', '#4472C4', T);
   html += ft ? num(sum('en_tramite'), -1, 'tramite', '#e67e22', T) : td('—',T);
   html += td('<span style="color:'+netoCol(netoT)+'">'+(netoT>0?'+':'')+netoT+'</span>',T);
+  const nT = sum('n_tiempos');
+  html += td(dias(nT ? Math.round(gs.reduce((s,g)=>s+(g.dias_resp||0)*g.n_tiempos,0)/nT*10)/10 : null),T);
   if(!_epDia) html += td('—',T)+td('—',T)+td('—',T);
   html += '</tr></tbody></table></div>';
   el.innerHTML = html;
@@ -12287,6 +12260,7 @@ async function epExportarExcel(){
     {header:'#', key:'n', width:5}, {header:'Gestor', key:'gestor', width:40},
     {header:'Respuestas', key:'total_respuestas', width:14}, {header:'Nuevos', key:'total_nuevos', width:14},
     {header:'En Trámite', key:'en_tramite', width:14}, {header:'Neto', key:'neto', width:10},
+    {header:'Días en responder (prom. hábiles)', key:'dias_resp', width:30},
     {header:'Resp./Día', key:'prom_resp', width:12}, {header:'Nuevos/Día', key:'prom_nuevos', width:12},
     {header:'Días con Resp.', key:'dias_activo', width:14},
   ];
@@ -12300,11 +12274,11 @@ function _epColsDetalle(metrica){
   const hora = f => f.fecha_hora ? f.fecha_hora.slice(0,16) : f.fecha+' (aprox.)';
   const comunes = [['Tipo', f=>f.tipo], ['Zona', f=>f.zona], ['Municipio', f=>f.municipio]];
   const quien = [['Gestor', f=>f.gestor], ['Gestor en la consulta', f=>f.gestor_consulta]];
-  if(metrica==='respuestas') return [['Fecha respuesta', hora], ['Radicado', f=>f.radicado], ...quien,
+  if(metrica==='respuestas') return [['Fecha respuesta', hora], ['Radicado', f=>f.radicado],
+    ['Días en responder', f=>f.dias==null ? '—' : f.dias], ['Le llegó', f=>(f.inicio||'').slice(0,16) || '—'], ...quien,
     ['Estado anterior', f=>f.estado_anterior],
     ['Estado actual', f=>f.estado_actual+(f.avanzo ? ' (pasó al siguiente paso: '+(f.gestor_siguiente||'sin gestor')+')' : f.recargado ? ' (respondido y vuelto a cargar)' : '')],
-    ['Paso', f=>f.paso+(f.paso_nuevo ? ' → '+f.paso_nuevo : '')],
-    ['Último cargue', f=>(f.fecha_base||'').slice(0,16)]].concat(comunes);
+    ['Paso', f=>f.paso+(f.paso_nuevo ? ' → '+f.paso_nuevo : '')]].concat(comunes);
   if(metrica==='nuevos') return [['Fecha de llegada', f=>f.estimada ? f.fecha+' (aprox.)' : f.fecha_hora.slice(0,16)], ['Radicado', f=>f.radicado], ...quien,
     ['Fecha tomada de', f=>f.origen], ['Estado', f=>f.estado_actual], ['Paso', f=>f.paso],
     ['Creación', f=>(f.fecha_crea||'').slice(0,16)]].concat(comunes);
@@ -12348,7 +12322,8 @@ async function epVerDetalle(i, metrica){
       html += '<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 8px;color:var(--text3)">'+(k+1)+'</td>'+cols.map(function(c){
         let ex = '';
         if(c[0]==='Radicado') ex = ';font-weight:700;white-space:nowrap';
-        else if(/^(Fecha|Contado|Creación|Último)/.test(c[0])) ex = ';white-space:nowrap';
+        else if(/^Días/.test(c[0])) ex = ';font-weight:700;text-align:center';
+        else if(/^(Fecha|Contado|Creación|Le llegó)/.test(c[0])) ex = ';white-space:nowrap';
         else if(c[0]==='Gestor en la consulta' && f.gestor!==f.gestor_consulta) ex = ';background:#fef3c7;color:#92400e';
         return '<td style="padding:4px 8px;text-align:left'+ex+'">'+_icnEleEsc(c[1](f))+'</td>';
       }).join('')+'</tr>';
