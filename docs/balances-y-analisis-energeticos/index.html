@@ -11855,9 +11855,29 @@ let _epDatalabels = true;
 let _chEpDiario = null;
 let _chEpRanking = null;
 let _epIniciado = false;
+let _epFechas = [];
+let _epHastaDefecto = '';
+
+async function epCargarFechasDisponibles(){
+  try{
+    const data = await apiGet('/api/cantidades-diario/fechas');
+    _epFechas = data || [];
+    // Si el snapshot más reciente es justo el de HOY (día en curso, aún
+    // incompleto), por defecto evaluamos hasta el día anterior -- para no
+    // mostrar un indicador parcial. Si el snapshot más reciente es de un
+    // día ya terminado (p.ej. no se ha descargado la consulta de hoy
+    // todavía), se usa tal cual: no hay que excluir días ya completos.
+    const hoy = new Date().toISOString().slice(0,10);
+    if(_epFechas.length && _epFechas[0].fecha === hoy && _epFechas.length > 1){
+      _epHastaDefecto = _epFechas[1].fecha;
+    } else {
+      _epHastaDefecto = _epFechas.length ? _epFechas[0].fecha : '';
+    }
+  }catch(e){ console.error('epCargarFechasDisponibles', e); }
+}
 
 function epIniciar(){
-  if(!_epIniciado){ _epIniciado = true; epSetRango('30d'); }
+  if(!_epIniciado){ _epIniciado = true; epCargarFechasDisponibles().then(()=>epSetRango('30d')); }
   else { epCargarDatos(); }
 }
 
@@ -11935,16 +11955,18 @@ function epSetRango(rango){
   const customVis = document.getElementById('ep-rango-custom-vis');
   if(customVis) customVis.style.display = rango==='custom' ? 'flex' : 'none';
   if(rango === 'custom') return;
-  const ahora = new Date();
   const fmt = d => d.toISOString().slice(0,10);
-  let desde = '', hasta = fmt(ahora);
+  // Referencia: la última fecha con snapshot completo (no la fecha de hoy),
+  // para no incluir por defecto el día en curso con datos parciales.
+  const ahora = _epHastaDefecto ? new Date(_epHastaDefecto+'T00:00:00') : new Date();
+  let desde = '', hasta = _epHastaDefecto || fmt(ahora);
   if(rango==='30d'){ const d = new Date(ahora); d.setDate(d.getDate()-30); desde = fmt(d); }
   else if(rango==='3m'){ const d = new Date(ahora); d.setMonth(d.getMonth()-3); desde = fmt(d); }
   else if(rango==='6m'){ const d = new Date(ahora); d.setMonth(d.getMonth()-6); desde = fmt(d); }
   const dEl = document.getElementById('ep-desde');
   const hEl = document.getElementById('ep-hasta');
   if(dEl) dEl.value = rango==='todo' ? '' : desde;
-  if(hEl) hEl.value = rango==='todo' ? '' : hasta;
+  if(hEl) hEl.value = hasta;
   epCargarDatos();
 }
 function epCustomRango(){
@@ -12252,19 +12274,21 @@ async function epVerDetalle(gestor){
     html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Tipo</th>';
     html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Zona</th>';
     html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Municipio</th>';
-    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Paso Anterior</th>';
-    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Paso Actual</th>';
+    html += '<th style="padding:5px 6px;text-align:center;border-bottom:2px solid var(--border)" colspan="2">Cambio de Estado</th>';
+    html += '<th style="padding:5px 6px;text-align:left;border-bottom:2px solid var(--border)">Paso</th>';
     html += '</tr></thead><tbody>';
     rows.forEach(function(r, i){
       var bg = i%2===0 ? '' : 'background:var(--bg3)';
+      var pasoCambio = r.paso_anterior !== r.paso_actual;
       html += '<tr style="'+bg+'">';
       html += '<td style="padding:4px 6px;white-space:nowrap">'+r.fecha+'</td>';
       html += '<td style="padding:4px 6px;font-weight:600">'+r.radicado+'</td>';
       html += '<td style="padding:4px 6px">'+r.tipo+'</td>';
       html += '<td style="padding:4px 6px">'+r.zona+'</td>';
       html += '<td style="padding:4px 6px">'+r.municipio+'</td>';
-      html += '<td style="padding:4px 6px;color:var(--text3)">'+r.paso_anterior+'</td>';
-      html += '<td style="padding:4px 6px;font-weight:600;color:#06d6a0">'+r.paso_actual+'</td>';
+      html += '<td style="padding:4px 6px;text-align:right;white-space:nowrap"><span style="background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:4px;font-weight:600;font-size:10px">'+r.estado_anterior+'</span></td>';
+      html += '<td style="padding:4px 6px 4px 2px;text-align:left;white-space:nowrap"><span style="color:var(--text3)">→</span> <span style="background:#d1fae5;color:#065f46;padding:2px 7px;border-radius:4px;font-weight:600;font-size:10px">'+r.estado_actual+'</span></td>';
+      html += '<td style="padding:4px 6px;color:var(--text3)">'+r.paso_actual+(pasoCambio?' <span style="color:var(--text3);font-size:10px">(antes: '+r.paso_anterior+')</span>':'')+'</td>';
       html += '</tr>';
     });
     html += '</tbody></table>';
