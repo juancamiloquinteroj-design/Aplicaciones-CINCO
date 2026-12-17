@@ -1941,7 +1941,7 @@ html,body{overflow-x:hidden;margin:0}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
           <div class="card" style="padding:14px" id="icn-wrap-mensual">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-              <div id="icn-titulo-mensual" style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Cumplimiento mensual</div>
+              <div id="icn-titulo-mensual" data-exp-titulo style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Cumplimiento mensual</div>
               <div style="display:flex;gap:2px">
                 <button class="no-exportar" title="Exportar Excel" onclick="icnAbtExportarExcelMensual()" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">📊</button>
                 <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('icn-wrap-mensual','cumplimiento_mensual_abt',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
@@ -1953,7 +1953,7 @@ html,body{overflow-x:hidden;margin:0}
           </div>
           <div class="card" style="padding:14px" id="icn-wrap-paso">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <div id="icn-titulo-paso" style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Cumplimiento por Paso</div>
+              <div id="icn-titulo-paso" data-exp-titulo style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Cumplimiento por Paso</div>
               <div style="display:flex;gap:2px">
                 <button class="no-exportar" title="Exportar Excel" onclick="icnAbtExportarExcelPaso()" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">📊</button>
                 <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('icn-wrap-paso','cumplimiento_por_paso_abt',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
@@ -2354,10 +2354,10 @@ html,body{overflow-x:hidden;margin:0}
       </div>
 
       <!-- Charts -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px">
         <div class="card" style="padding:14px" id="ep-wrap-diario">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center">Productividad Diaria</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" data-exp-titulo>Productividad Diaria</div>
             <div style="display:flex;gap:2px">
               <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-diario','eval_personas_diario',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
             </div>
@@ -2366,9 +2366,9 @@ html,body{overflow-x:hidden;margin:0}
             <canvas id="ch-ep-diario"></canvas>
           </div>
         </div>
-        <div class="card" style="padding:14px" id="ep-wrap-ranking">
+        <div class="card" style="padding:14px" id="ep-wrap-ranking" data-export-h="640">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" id="ep-ranking-tit">Ranking de Gestores</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" id="ep-ranking-tit" data-exp-titulo>Ranking de Gestores</div>
             <div style="display:flex;gap:2px">
               <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-ranking','eval_personas_ranking',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
             </div>
@@ -8945,8 +8945,13 @@ async function _pngConTamanoFisico(blob, ppm){
 // vuelta -- evita arrastrar redondeos en exportaciones repetidas).
 function _expEscalarDatalabels(chart, factor){
   const deshacer = [];
+  // Varias series pueden compartir el MISMO objeto font: se escala una sola
+  // vez. Sin esto se agrandaba 2 veces y al deshacer quedaba agrandado en
+  // pantalla, creciendo con cada descarga.
+  const vistos = new Set();
   const escalarFont = f => {
-    if(!f || typeof f !== 'object' || typeof f.size !== 'number') return;
+    if(!f || typeof f !== 'object' || typeof f.size !== 'number' || vistos.has(f)) return;
+    vistos.add(f);
     const original = f.size;
     deshacer.push(() => { f.size = original; });
     f.size = Math.round(original * factor);
@@ -8978,7 +8983,10 @@ async function _expImagenChart(wrapId, nombreBase, ev){
   const dark = document.documentElement.getAttribute('data-theme')==='dark';
   const colorTexto = dark ? '#e2e8f0' : '#111827';
   const colorFondo = dark ? '#161b27' : '#ffffff';
-  const tituloTexto = _expTextoTitulo(wrap);
+  // Tarjetas con el título ADENTRO del wrap lo marcan con data-exp-titulo;
+  // las demás lo tienen afuera y se busca entre los hermanos.
+  const titInterno = wrap.querySelector('[data-exp-titulo]');
+  const tituloTexto = (titInterno ? titInterno.textContent.trim() : '') || _expTextoTitulo(wrap);
 
   // Se redimensiona la gráfica REAL a un tamaño fijo antes de capturar y
   // se devuelve a su tamaño normal apenas después.
@@ -9043,6 +9051,7 @@ async function _expImagenChart(wrapId, nombreBase, ev){
   // todavía chico (antes de que requestAnimationFrame ponga al día el
   // tamaño), un parpadeo feo de más.
   const anchoEnPantalla = chart.width || expW;
+  const altoEnPantalla = chart.height;
   // Antes llevaba un ×1.5 extra sobre el factor de ancho (pedido explícito
   // previo: "quiero que... salga los valores de la gráfica más grandes,
   // se ven muy pequeños") -- pedido explícito ahora, al revés ("el tamaño
@@ -9052,16 +9061,25 @@ async function _expImagenChart(wrapId, nombreBase, ev){
   const factorDatalabels = expW / anchoEnPantalla;
   const dprOriginal = chart.options.devicePixelRatio;
   chart.options.devicePixelRatio = 1;
+  // Con una animación en curso Chart.js aplaza el resize y la captura sale
+  // con las barras a medio crecer.
+  chart.stop();
   chart.resize(expW, expH);
   for(let intento=0; intento<20 && (chart.width!==expW || chart.height!==expH); intento++){
     await new Promise(res => requestAnimationFrame(res));
   }
   const restaurarDatalabels = _expEscalarDatalabels(chart, factorDatalabels);
+  chart.stop();
   chart.update('none');
   const dataUrl = chart.toBase64Image('image/png', 1);
   chart.options.devicePixelRatio = dprOriginal;
   restaurarDatalabels();
   chart.update('none');
+  // Primero al tamaño que tenía: dentro de una grilla "1fr" la gráfica de
+  // 1000px ensancha su propia columna, y leer el contenedor así la dejaba
+  // grande y empujaba la gráfica de al lado fuera de la pantalla.
+  chart.stop();
+  if(altoEnPantalla) chart.resize(anchoEnPantalla, altoEnPantalla);
   chart.resize();  // sin argumentos -- vuelve a leer el tamaño real del .chart-wrap en pantalla
 
   const img = new Image();
@@ -12238,6 +12256,7 @@ function epRenderRanking(){
     options:{
       indexAxis:'y',
       responsive:true, maintainAspectRatio:false,
+      layout:{padding:{right:30}},
       plugins:{
         legend:_epLeyenda(),
         tooltip:{mode:'index', intersect:false},
