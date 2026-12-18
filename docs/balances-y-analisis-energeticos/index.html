@@ -7975,7 +7975,20 @@ Chart.defaults.plugins.tooltip.boxPadding = 4;
   if(typeof base !== 'function') return;
   Chart.defaults.plugins.legend.labels.generateLabels = function(chart){
     const items = base.call(this, chart) || [];
+    const lb = (chart.legend && chart.legend.options && chart.legend.options.labels) || {};
     items.forEach(it=>{
+      // Con usePointStyle Chart.js copia a la leyenda el estilo del PRIMER
+      // PUNTO, no el de la línea: si ese punto no tiene borde (ej. Balance
+      // de Estructuras, que solo marca los días con ajuste) la muestra
+      // salía invisible. Se usa el color/grosor/trazo real de la línea.
+      const ds = it && chart.data.datasets[it.datasetIndex];
+      if(ds && lb.usePointStyle && it.pointStyle === 'line' && ds.showLine !== false
+         && typeof ds.borderColor === 'string' && ds.borderWidth > 0
+         && chart.getDatasetMeta(it.datasetIndex).type === 'line'){
+        it.strokeStyle = ds.borderColor;
+        it.lineWidth = ds.borderWidth;
+        it.lineDash = ds.borderDash || [];
+      }
       if(it && typeof it.text === 'string' && !/^[☐☑]/.test(it.text)){
         it.text = (it.hidden ? '☐  ' : '☑  ') + it.text;
       }
@@ -20901,7 +20914,7 @@ async function renderChartBalanceEstructura(datos, modo){
       layout:{padding:{top:22}},
       interaction:{mode:'index', intersect:false},
       plugins:{
-        legend:{display:true, position:'bottom', labels:{boxWidth:12, font:{size:12}, color:tickC}},
+        legend:{display:true, position:'bottom', labels:{boxWidth:12, pointStyleWidth:28, font:{size:12}, color:tickC}},
         tooltip:{callbacks:{label:c=>{
           const v = c.raw==null ? 0 : c.raw;
           return c.dataset.label==='Pérdida %' ? `Pérdida %: ${v.toFixed(2)}%` : `${c.dataset.label}: ${v.toLocaleString('es-CO',{maximumFractionDigits:2})} kWh`;
@@ -21136,7 +21149,7 @@ function renderChartComparacionEstructura(datos){
         if(puntos.length) beIrADiarioDelMes(datos.meses[puntos[0].index]);
       },
       plugins:{
-        legend:{display:true, position:'bottom', labels:{boxWidth:12, font:{size:12}, color:tickC}},
+        legend:{display:true, position:'bottom', labels:{boxWidth:12, pointStyleWidth:28, font:{size:12}, color:tickC}},
         tooltip:{callbacks:{label:c=>{
           const v = c.raw==null ? 0 : c.raw;
           return c.dataset.label==='Pérdida %' ? `Pérdida %: ${v.toFixed(2)}%` : `${c.dataset.label}: ${v.toLocaleString('es-CO',{maximumFractionDigits:0})} kWh`;
@@ -21305,7 +21318,7 @@ function renderChartMovilAnual(datos){
         if(puntos.length) beIrADiarioDelMes(datos.meses[puntos[0].index]);
       },
       plugins:{
-        legend:{display:true, position:'bottom', labels:{boxWidth:12, font:{size:12}, color:tickC}},
+        legend:{display:true, position:'bottom', labels:{boxWidth:12, pointStyleWidth:28, font:{size:12}, color:tickC}},
         tooltip:{callbacks:{label:c=>{
           const v = c.raw==null ? 0 : c.raw;
           return c.dataset.label==='Pérdida % móvil anual' ? `Pérdida % móvil anual: ${v.toFixed(2)}%` : `${c.dataset.label}: ${v.toLocaleString('es-CO',{maximumFractionDigits:0})} kWh`;
@@ -24979,6 +24992,32 @@ function acAplicarFiltros(){
 // para TODOS los ciclos de la tabla (pedido explícito, reemplaza el botón
 // "Todos" que había ahí -- ya no hace falta, clickear el ciclo elegido de
 // nuevo lo suelta igual).
+// Variación de la Liquidación del mes elegido contra el mes CALENDARIO
+// anterior (pedido explícito: "subió, bajó y cuánto"). Recibe filas SIN
+// recortar por Rango, para que el primer mes del rango también compare.
+// Mismos colores de "Tabla por Ciclo": venta que sube = verde, baja = rojo.
+function acVariacionMes(filasSinRango, mes){
+  const [a,m] = mes.split('-').map(Number);
+  const previo = m===1 ? `${a-1}-12` : `${a}-${String(m-1).padStart(2,'0')}`;
+  const act = new Map(), ant = new Map();
+  filasSinRango.forEach(f => {
+    const k = acClave(f), destino = k===mes ? act : (k===previo ? ant : null);
+    if(destino) destino.set(f.ciclo, (destino.get(f.ciclo)||0) + (f.energia_liquidada_kwh||0));
+  });
+  const num = v => v.toLocaleString('es-CO',{maximumFractionDigits:0});
+  const celda = (c, texto) => {
+    if(!ant.has(c)) return `<span style="color:var(--text3)" title="Sin dato en ${labelMes(previo)}">--</span>`;
+    const antes = ant.get(c), ahora = act.get(c)||0, d = Math.round(ahora-antes);
+    const color = d===0 ? 'var(--text2)' : (d>0 ? '#06d6a0' : '#ef476f');
+    const que = d===0 ? 'Igual' : (d>0 ? 'Subió' : 'Bajó');
+    return `<span style="font-weight:700;white-space:nowrap;color:${color}" title="${que} · ${labelMes(previo)}: ${num(antes)} kWh → ${labelMes(mes)}: ${num(ahora)} kWh">${texto(d, antes)}</span>`;
+  };
+  return {
+    etiqueta: `vs ${labelMes(previo)}`,
+    kwh: c => celda(c, d => d===0 ? '= 0' : `${d>0?'▲ +':'▼ -'}${num(Math.abs(d))}`),
+    pct: c => celda(c, (d, antes) => antes ? `${d>0?'+':(d<0?'-':'')}${Math.abs(d/antes*100).toFixed(1)}%` : '--'),
+  };
+}
 function acRenderCiclosGrid(){
   const cont = document.getElementById('ac-ciclos-grid');
   const selMes = document.getElementById('ac-grid-mes');
@@ -25017,6 +25056,7 @@ function acRenderCiclosGrid(){
   const filaHtml = (etiqueta, valorDe) => `<tr><td style="color:var(--text3);white-space:nowrap;font-weight:600">${etiqueta}</td>`
     + ciclos.map(c => `<td style="text-align:center">${valorDe(c)}</td>`).join('') + '</tr>';
 
+  const vari = acVariacionMes(acFilasFiltradasSinRango('ciclo'), AC_GRID_MES);
   cont.innerHTML = `<tr><td></td>${headCeldas}</tr>`
     + filaHtml('Tipo', c => {
         const liq = [...new Set(filasDelMes(c).map(f=>f.liquidacion).filter(Boolean))];
@@ -25032,7 +25072,9 @@ function acRenderCiclosGrid(){
         return prom!=null ? prom.toFixed(0)+'%' : '--';
       })
     + filaHtml('Clientes', c => filasDelMes(c).reduce((s,f)=>s+(f.usuarios||0),0).toLocaleString('es-CO'))
-    + filaHtml('Liquidación', c => filasDelMes(c).reduce((s,f)=>s+(f.energia_liquidada_kwh||0),0).toLocaleString('es-CO',{maximumFractionDigits:0}));
+    + filaHtml('Liquidación', c => filasDelMes(c).reduce((s,f)=>s+(f.energia_liquidada_kwh||0),0).toLocaleString('es-CO',{maximumFractionDigits:0}))
+    + filaHtml('Variación kWh<br><small>'+vari.etiqueta+'</small>', vari.kwh)
+    + filaHtml('Variación %', vari.pct);
 }
 
 function acCambiarMesGrid(clave){
@@ -25626,12 +25668,15 @@ function cgcCicRenderCiclosGrid(){
   const celBg = c => CGCCIC_CICLOS_SEL.has(c)?';background:color-mix(in srgb,var(--accent) 15%,transparent)':'';
   const filaHtml = (et,fn) => `<tr><td style="color:var(--text3);white-space:nowrap;font-weight:600">${et}</td>${ciclos.map(c=>`<td style="text-align:center${celBg(c)}">${fn(c)}</td>`).join('')}</tr>`;
 
+  const vari = acVariacionMes(cgcCicFilasFiltradasSinRango('ciclo'), CGCCIC_GRID_MES);
   cont.innerHTML = `<tr><td></td>${headCeldas}</tr>`
     + filaHtml('Tipo', c=>{ const liq=[...new Set(delMes(c).map(f=>f.liquidacion).filter(Boolean))]; return liq.length?liq.join('/'):'--'; })
     + filaHtml('Proyectado', c=>{ const p=[...new Set(delMes(c).map(f=>f.proyectado).filter(Boolean))]; return p.length?p.join('/'):'--'; })
     + filaHtml('Participación', c=>{ const fs=delMes(c); const pm=fs.length?fs.reduce((s,f)=>s+(f.participacion_pct||0),0)/fs.length:null; return pm!=null?pm.toFixed(0)+'%':'--'; })
     + filaHtml('Clientes', c=>delMes(c).reduce((s,f)=>s+(f.usuarios||0),0).toLocaleString('es-CO'))
-    + filaHtml('Liquidación', c=>delMes(c).reduce((s,f)=>s+(f.energia_liquidada_kwh||0),0).toLocaleString('es-CO',{maximumFractionDigits:0}));
+    + filaHtml('Liquidación', c=>delMes(c).reduce((s,f)=>s+(f.energia_liquidada_kwh||0),0).toLocaleString('es-CO',{maximumFractionDigits:0}))
+    + filaHtml('Variación kWh<br><small>'+vari.etiqueta+'</small>', vari.kwh)
+    + filaHtml('Variación %', vari.pct);
 }
 
 function cgcCicRenderTablaCiclos(){
