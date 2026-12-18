@@ -2275,6 +2275,8 @@ html,body{overflow-x:hidden;margin:0}
         <button type="button" class="pt-tab-btn" id="ep-btn-pro" onclick="epIrATipo('pro')">Provisional</button>
       </div>
 
+      <div style="display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+      <div style="flex:1 1 480px;min-width:0">
       <!-- Filtros -->
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
         <div class="icn-sel-wrap" id="ep-sel-wrap-zona">
@@ -2336,7 +2338,7 @@ html,body{overflow-x:hidden;margin:0}
       <!-- Período chips -->
       <input type="hidden" id="ep-desde">
       <input type="hidden" id="ep-hasta">
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px;margin-top:-2px">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:-2px">
         <span style="font-size:11px;color:var(--text3);white-space:nowrap">Período:</span>
         <button id="ep-chip-todo" class="icn-chip" onclick="epSetRango('todo')">Todo</button>
         <input type="month" id="ep-mes" class="form-select" style="min-width:130px;font-size:12px" onchange="epSetMes(this.value)" title="Consolidado de un mes">
@@ -2351,6 +2353,11 @@ html,body{overflow-x:hidden;margin:0}
         </div>
         <span style="margin-left:6px;border-left:1px solid var(--border);height:18px"></span>
         <button id="ep-btn-etiquetas" class="icn-chip active" onclick="epToggleDatalabels()" title="Mostrar/ocultar etiquetas en las gráficas">Etiquetas</button>
+      </div>
+
+      </div>
+      <!-- Cuenta del día de lo que esté filtrado -->
+      <div id="ep-cuenta" class="hidden" style="flex:1 1 560px;min-width:0;max-width:100%;text-align:center"></div>
       </div>
 
       <!-- Charts -->
@@ -2392,7 +2399,6 @@ html,body{overflow-x:hidden;margin:0}
           <button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia(1)" title="Día siguiente" style="width:22px;height:22px;font-size:10px">▶</button>
           <button type="button" id="ep-dia-todo" class="icn-chip active" onclick="epSetDia('')">Todo el período</button>
         </div>
-        <div id="ep-cuenta" class="hidden" style="margin:0 auto 12px;max-width:1100px;text-align:center"></div>
         <div id="ep-tabla-gestor" style="overflow-x:auto"></div>
       </div>
 
@@ -12124,6 +12130,10 @@ async function epCargarDatos(){
   document.getElementById('ep-detalle-wrap')?.classList.add('hidden');
 
   try{
+    // El período y el día se piden a la vez para no esperar dos viajes seguidos.
+    const diaPedido = _epDia;
+    const pDia = diaPedido ? _epGet('eval-personas', _epQs(diaPedido, diaPedido)) : null;
+    if(pDia) pDia.catch(()=>{});   // el error se atiende en el await de abajo
     const d = await _epGet('eval-personas', _epQs(desde, hasta));
     if(seq !== _epSeq) return;
     _epDatosFecha = d.por_fecha || [];
@@ -12140,8 +12150,9 @@ async function epCargarDatos(){
     _epLimites = [d.desde || '', d.hasta || ''];
     if(_epDia && d.hasta && (_epDia < d.desde || _epDia > d.hasta)) _epDia = d.hasta;
     _epPintarDia();
-    _epTabla = _epDia ? await _epGet('eval-personas', _epQs(_epDia, _epDia)) : d;
+    const t = !_epDia ? d : await (_epDia === diaPedido ? pDia : _epGet('eval-personas', _epQs(_epDia, _epDia)));
     if(seq !== _epSeq) return;
+    _epTabla = t;
     if(st) st.style.display='none';
   }catch(e){
     if(seq !== _epSeq) return;
@@ -12344,13 +12355,30 @@ function epRenderRanking(){
 }
 
 // ---- Cuenta del día: por qué se pasa de un En Trámite al del día siguiente ----
+// De quién es la cuenta, según los filtros: persona, o zona / municipio / tipo / paso.
+function _epQuien(){
+  const f = _epFiltros, tipo = _epTipo==='todos' ? '' : (document.getElementById('ep-btn-'+_epTipo)?.textContent || '');
+  const persona = [f.electricista, f.gestor].filter(Boolean).join(' · ');
+  const resto = [f.zona, f.municipio, tipo, f.paso].filter(Boolean);
+  if(persona) return [persona, resto.join(' · ')];
+  if(f.zona || f.municipio) return [[f.zona, f.municipio].filter(Boolean).join(' · '), [tipo, f.paso].filter(Boolean).join(' · ')];
+  return ['Todos los '+_EP_TXT[_epModo].plural, resto.join(' · ')];
+}
 function epRenderCuenta(){
-  const el = document.getElementById('ep-cuenta'), c = _epDia ? _epTabla?.cuenta : null;
+  const el = document.getElementById('ep-cuenta'), c = _epDia ? _epTabla?.cuenta : null, hay = !!(_epDia && _epTabla);
   if(!el) return;
-  el.classList.toggle('hidden', !c);
-  if(!c){ el.innerHTML = ''; return; }
+  el.classList.toggle('hidden', !hay);
+  if(!hay){ el.innerHTML = ''; return; }
+  const [quien, resto] = _epQuien();
+  const flecha = (d,s,tip) => '<button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia('+d+')" title="'+tip+'" style="width:20px;height:20px;font-size:10px;flex-shrink:0">'+s+'</button>';
+  const titulo = '<div style="font-size:14px;font-weight:800;color:var(--text1)">'+_icnEleEsc(quien)+'</div>'
+    +(resto ? '<div style="font-size:11px;color:var(--text2)">'+_icnEleEsc(resto)+'</div>' : '')
+    +'<div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:700;color:var(--text2);margin:3px 0 6px">'
+    +flecha(-1,'◀','Día anterior')+_epFechaLbl(_epDia)+flecha(1,'▶','Día siguiente')+'</div>';
+  const marco = x => '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3)">'+titulo+x+'</div>';
+  if(!c){ el.innerHTML = marco('<div style="font-size:11px;color:var(--text3);padding:6px">Falta la descarga de este día o la del siguiente: sin las dos no se puede hacer la cuenta.</div>'); return; }
   const n = v => v.toLocaleString('es-CO');
-  const caja = (v,txt,col) => '<div style="min-width:92px"><div style="font-size:20px;font-weight:800;color:'+col+'">'+v+'</div><div style="font-size:11px;color:var(--text2)">'+txt+'</div></div>';
+  const caja = (v,txt,col) => '<div style="min-width:64px;max-width:104px"><div style="font-size:20px;font-weight:800;color:'+col+'">'+v+'</div><div style="font-size:11px;color:var(--text2)">'+txt+'</div></div>';
   const signo = s => '<div style="font-size:18px;font-weight:700;color:var(--text3)">'+s+'</div>';
   // Respondió y Le llegaron son los MISMOS números de la gráfica (día
   // calendario). Lo que cayó fuera de las horas de descarga va en casilla aparte.
@@ -12365,20 +12393,20 @@ function epRenderCuenta(){
   if(madrugada) notas.push('Madrugada siguiente: '+(madrugada>0?'+':'−')+n(Math.abs(madrugada))+' por movimientos antes de la descarga de las '+c.hora_sig+'.');
   const ot = [];
   if(c.ya_tenia) ot.push(n(c.ya_tenia)+' de las llegadas son recargues de radicados que ya tenía');
-  if(c.ajenos) ot.push(n(c.ajenos)+' de las respuestas fueron a radicados que estaban con otro gestor');
+  if(c.ajenos) ot.push(n(c.ajenos)+' de las respuestas fueron a radicados que estaban a nombre de otro gestor');
   if(c.respondio_otro) ot.push(n(c.respondio_otro)+' los respondió otro gestor');
   if(c.a_otro) ot.push(n(c.a_otro)+' pasaron a otro gestor');
   if(c.de_otro) ot.push(n(c.de_otro)+' le pasaron de otro gestor');
   if(c.no_vienen) ot.push(n(c.no_vienen)+' ya no vienen en la descarga siguiente');
-  if(c.otros) notas.push('<b>Otros movimientos</b>, principalmente: '+(ot.join(' · ') || 'radicados que cambiaron de paso o de gestor sin que el archivo muestre cómo')+'.');
-  el.innerHTML = '<div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px">Cuenta del '+_epFechaLbl(_epDia)+'</div>'
-    +'<div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3)">'
+  const nomOtros = c.ya_tenia===-c.otros ? 'Recargues que ya tenía' : _epFiltros.gestor ? 'Cambios entre gestores' : 'Otros ajustes';
+  if(c.otros) notas.push('<b>'+nomOtros+':</b> '+(ot.join(' · ') || 'movimientos entre las dos descargas que el archivo no alcanza a detallar')+'.');
+  el.innerHTML = marco('<div style="display:flex;align-items:flex-start;justify-content:center;gap:6px 10px;flex-wrap:wrap">'
     +caja(n(c.inicio),'Inició con','#e67e22')+signo('−')+caja(n(resp),'Respondió','#047857')
     +signo('+')+caja(n(lleg),'Le llegaron','#64748b')
     +(porHora.length>1 ? ajuste(porHora.reduce((s,x)=>s+x[0], 0),'Ajuste por hora de descarga') : porHora.map(x=>ajuste(x[0],x[1])).join(''))
-    +ajuste(c.otros,'Otros movimientos')
-    +signo('=')+caja(n(c.fin),'Al iniciar el día siguiente','#e67e22')+'</div>'
-    +notas.map(x=>'<div style="font-size:11px;color:var(--text3);margin-top:5px">'+x+'</div>').join('');
+    +ajuste(c.otros, nomOtros)
+    +signo('=')+caja(n(c.fin),'Al día siguiente','#e67e22')+'</div>'
+    +notas.map(x=>'<div style="font-size:11px;color:var(--text3);margin-top:4px;line-height:1.3">'+x+'</div>').join(''));
 }
 
 // ---- Tabla de gestores ----
