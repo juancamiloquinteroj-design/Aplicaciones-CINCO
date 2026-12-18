@@ -2392,6 +2392,7 @@ html,body{overflow-x:hidden;margin:0}
           <button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia(1)" title="Día siguiente" style="width:22px;height:22px;font-size:10px">▶</button>
           <button type="button" id="ep-dia-todo" class="icn-chip active" onclick="epSetDia('')">Todo el período</button>
         </div>
+        <div id="ep-cuenta" class="hidden" style="margin:0 auto 12px;max-width:820px;text-align:center"></div>
         <div id="ep-tabla-gestor" style="overflow-x:auto"></div>
       </div>
 
@@ -12205,14 +12206,14 @@ function _epLeyenda(){
 // Se separan porque solo una parte son solicitudes nuevas; un mismo radicado
 // puede llegar varias veces (recargue, cambio de paso).
 const _EP_LLEGADAS = [
-  {k:'nueva', lbl:'Solicitudes nuevas', color:'#4472C4', tip:'Radicados creados ese día'},
+  {k:'nueva', lbl:'Solicitudes nuevas', color:'#4472C4', tip:'Radicados creados por el usuario, contados el día en que se los asignaron al gestor'},
   {k:'recargue', lbl:'Recargues', color:'#8064A2', tip:'Radicados creados antes: el usuario volvió a cargar los documentos'},
   {k:'paso', lbl:'Cambios de paso', color:'#5BA3D0', tip:'Radicados creados antes que le llegaron al avanzar de paso'},
 ];
-// En las gráficas van en una sola barra gris: el desglose está en la tabla y
-// al pasar el mouse (con tres colores más la gráfica quedaba muy cargada).
-const _EP_LLEGADAS_BARRA = [{lbl:'Llegadas al gestor', color:'#b6c2d2', soloTotal:true,
-  val:f=>_EP_LLEGADAS.reduce((s,x)=>s+(f[x.k]||0), 0)}];
+// En las gráficas van en tonos de un solo gris azulado, para que resalten las
+// respuestas (con tres colores distintos quedaba muy cargada).
+const _EP_LLEGADAS_BARRA = [['nueva','#8496ae','#fff'], ['recargue','#b6c2d2','#1a1a1a'], ['paso','#dde4ed','#1a1a1a']]
+  .map(([k,color,txt])=>({k, color, txt, lbl:_EP_LLEGADAS.find(x=>x.k===k).lbl}));
 
 // ---- En qué terminó cada respuesta ----
 // Solo "Pasó a otro paso" le llega a otro gestor como cambio de paso.
@@ -12227,10 +12228,10 @@ function _epBarras(partes, pila, filas, eje){
   const total = ctx => ctx.chart.data.datasets.reduce((s,ds,i)=>s+(ds.stack===pila && ctx.chart.isDatasetVisible(i) ? ds.data[ctx.dataIndex]||0 : 0), 0);
   const ultima = ctx => ctx.chart.data.datasets.reduce((u,ds,i)=>ds.stack===pila && ctx.chart.isDatasetVisible(i) ? i : u, -1);
   return partes.map(function(x){
-    return Object.assign({label:x.lbl, data:filas.map(x.val || (f=>f[x.k]||0)), backgroundColor:x.color, stack:pila,
+    return Object.assign({label:x.lbl, data:filas.map(f=>f[x.k]||0), backgroundColor:x.color, stack:pila,
       datalabels:{display:_epDatalabels, font:font, labels:{
         valor:{color:x.txt||'#fff', anchor:'center', align:'center', display:function(ctx){
-          if(!_epDatalabels || x.soloTotal) return false;
+          if(!_epDatalabels) return false;
           // Se mide con la escala y no con la barra: al dibujar por primera
           // vez la barra todavía se está animando y mide 0.
           const v = ctx.dataset.data[ctx.dataIndex], ch = ctx.chart, esc = ch.scales[eje || 'x'];
@@ -12247,14 +12248,14 @@ function _epBarras(partes, pila, filas, eje){
   });
 }
 
-// Al pasar el mouse: total de respuestas y de qué se componen las llegadas.
+// Al pasar el mouse: totales de las dos barras.
 function _epPieBarras(filas){
   const n = v => v.toLocaleString('es-CO');
   return its=>{
     const f = its.length ? filas[its[0].dataIndex] : null;
     if(!f) return '';
-    const partes = _EP_LLEGADAS.filter(x=>f[x.k]).map(x=>x.lbl+': '+n(f[x.k]));
-    return ['Total respuestas: '+n(_EP_RESULTADOS.reduce((s,x)=>s+(f[x.k]||0), 0))].concat(partes.length ? ['Llegadas — '+partes.join(' · ')] : []);
+    const t = ps => n(ps.reduce((s,x)=>s+(f[x.k]||0), 0));
+    return ['Total respuestas: '+t(_EP_RESULTADOS), 'Total llegadas: '+t(_EP_LLEGADAS)];
   };
 }
 
@@ -12336,8 +12337,39 @@ function epRenderRanking(){
   });
 }
 
+// ---- Cuenta del día: por qué se pasa de un En Trámite al del día siguiente ----
+function epRenderCuenta(){
+  const el = document.getElementById('ep-cuenta'), c = _epDia ? _epTabla?.cuenta : null;
+  if(!el) return;
+  el.classList.toggle('hidden', !c);
+  if(!c){ el.innerHTML = ''; return; }
+  const n = v => v.toLocaleString('es-CO');
+  const caja = (v,txt,col) => '<div style="min-width:92px"><div style="font-size:20px;font-weight:800;color:'+col+'">'+v+'</div><div style="font-size:11px;color:var(--text2)">'+txt+'</div></div>';
+  const signo = s => '<div style="font-size:18px;font-weight:700;color:var(--text3)">'+s+'</div>';
+  const notas = [];
+  if(c.lleg_antes) notas.push('Además le llegaron '+n(c.lleg_antes)+' antes de la descarga de las '+c.hora+': ya están dentro de los '+n(c.inicio)+'.');
+  if(c.resp_antes) notas.push('Además respondió '+n(c.resp_antes)+' antes de esa descarga: ya no estaban en los '+n(c.inicio)+'.');
+  if(c.lleg_madrugada) notas.push('Incluye '+n(c.lleg_madrugada)+' que llegaron en la madrugada siguiente, antes de la descarga de las '+c.hora_sig+'.');
+  const ot = [];
+  if(c.ya_tenia) ot.push(n(c.ya_tenia)+' de las llegadas son recargues de radicados que ya tenía');
+  if(c.ajenos) ot.push(n(c.ajenos)+' de las respuestas fueron a radicados que estaban con otro gestor');
+  if(c.respondio_otro) ot.push(n(c.respondio_otro)+' los respondió otro gestor');
+  if(c.a_otro) ot.push(n(c.a_otro)+' pasaron a otro gestor');
+  if(c.de_otro) ot.push(n(c.de_otro)+' le pasaron de otro gestor');
+  if(c.no_vienen) ot.push(n(c.no_vienen)+' ya no vienen en la descarga siguiente');
+  if(c.otros) notas.push('<b>Otros movimientos</b>, principalmente: '+(ot.join(' · ') || 'radicados que cambiaron de paso o de gestor sin que el archivo muestre cómo')+'.');
+  el.innerHTML = '<div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px">Cuenta del '+_epFechaLbl(_epDia)+'</div>'
+    +'<div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3)">'
+    +caja(n(c.inicio),'Inició con','#e67e22')+signo('−')+caja(n(c.respondio),'Respondió','#047857')
+    +signo('+')+caja(n(c.llegaron),'Le llegaron','#64748b')
+    +(c.otros ? signo(c.otros>0?'+':'−')+caja(n(Math.abs(c.otros)),'Otros movimientos','var(--text3)') : '')
+    +signo('=')+caja(n(c.fin),'Al iniciar el día siguiente','#e67e22')+'</div>'
+    +notas.map(x=>'<div style="font-size:11px;color:var(--text3);margin-top:5px">'+x+'</div>').join('');
+}
+
 // ---- Tabla de gestores ----
 function epRenderTabla(){
+  epRenderCuenta();
   const el = document.getElementById('ep-tabla-gestor');
   if(!el || !_epTabla) return;
   const gs = _epTabla.por_gestor || [];
