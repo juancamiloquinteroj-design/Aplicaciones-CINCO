@@ -12201,6 +12201,39 @@ function _epLeyenda(){
     }}};
 }
 
+// ---- Llegadas al gestor: lo que antes se llamaba "Nuevos asignados" ----
+// Se separan porque solo una parte son solicitudes nuevas; un mismo radicado
+// puede llegar varias veces (recargue, cambio de paso).
+const _EP_LLEGADAS = [
+  {k:'nueva', lbl:'Solicitudes nuevas', color:'#4472C4', tip:'Radicados creados ese día'},
+  {k:'recargue', lbl:'Recargues', color:'#8064A2', tip:'Radicados creados antes: el usuario volvió a cargar los documentos'},
+  {k:'paso', lbl:'Cambios de paso', color:'#5BA3D0', tip:'Radicados creados antes que le llegaron al avanzar de paso'},
+];
+// Barras apiladas con su valor adentro y el total en la punta (de lo visible).
+function _epBarrasLlegadas(filas, eje){
+  const font = {weight:'bold', size:10};
+  const total = ctx => ctx.chart.data.datasets.reduce((s,ds,i)=>s+(ds.stack==='llegadas' && ctx.chart.isDatasetVisible(i) ? ds.data[ctx.dataIndex]||0 : 0), 0);
+  const ultima = ctx => ctx.chart.data.datasets.reduce((u,ds,i)=>ds.stack==='llegadas' && ctx.chart.isDatasetVisible(i) ? i : u, -1);
+  return _EP_LLEGADAS.map(function(x){
+    return Object.assign({label:x.lbl, data:filas.map(f=>f[x.k]||0), backgroundColor:x.color, stack:'llegadas',
+      datalabels:{display:_epDatalabels, font:font, labels:{
+        valor:{color:'#fff', anchor:'center', align:'center', display:function(ctx){
+          if(!_epDatalabels) return false;
+          // Se mide con la escala y no con la barra: al dibujar por primera
+          // vez la barra todavía se está animando y mide 0.
+          const v = ctx.dataset.data[ctx.dataIndex], ch = ctx.chart, esc = ch.scales[eje || 'x'];
+          if(!v || !esc || !ch.chartArea) return false;
+          const largo = Math.abs(esc.getPixelForValue(v) - esc.getPixelForValue(0));
+          if(eje) return largo >= 13;
+          const grueso = ch.chartArea.height / ch.data.labels.length * .36;
+          return grueso >= 9 && largo >= 8*String(v).length+2;
+        }},
+        total:{color:'#1a1a1a', anchor:'end', align:eje ? 'top' : 'right',
+          display:ctx=>_epDatalabels && ctx.datasetIndex===ultima(ctx) && total(ctx)>0, formatter:(v,ctx)=>total(ctx)},
+      }}}, eje ? {yAxisID:eje} : {});
+  });
+}
+
 // ---- Chart: Productividad Diaria ----
 function epRenderDiario(){
   const canvas = document.getElementById('ch-ep-diario');
@@ -12211,7 +12244,6 @@ function epRenderDiario(){
 
   const labels = _epDatosFecha.map(r=>r.fecha);
   const resp = _epDatosFecha.map(r=>r.respuestas);
-  const nuev = _epDatosFecha.map(r=>r.nuevos);
   const tram = _epDatosFecha.map(r=>r.en_tramite==null ? null : r.en_tramite);
   const _dl = _epDatalabels;
   const dlBar = {display:_dl, formatter:function(v){return v>0?v:'';}, color:'#1a1a1a', font:{weight:'bold',size:10}, anchor:'end', align:'top'};
@@ -12220,8 +12252,8 @@ function epRenderDiario(){
   _chEpDiario = new Chart(canvas, {
     type:'bar',
     data:{ labels:labels, datasets:[
-      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', yAxisID:'y', datalabels:dlBar},
-      {label:'Nuevos Asignados', data:nuev, backgroundColor:'#4472C4', yAxisID:'y', datalabels:dlBar},
+      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', yAxisID:'y', stack:'respuestas', datalabels:dlBar},
+      ..._epBarrasLlegadas(_epDatosFecha, 'y'),
       {label:'En Trámite (asignados)', data:tram, type:'line', yAxisID:'y1', borderColor:'#e67e22', backgroundColor:'rgba(230,126,34,0.1)', pointRadius:2, pointBackgroundColor:'#e67e22', borderWidth:2, fill:true, spanGaps:true, tension:0, datalabels:dlLine},
     ]},
     options:{
@@ -12231,13 +12263,14 @@ function epRenderDiario(){
       plugins:{
         legend:_epLeyenda(),
         tooltip:{mode:'index', intersect:false, callbacks:{
-          label:function(ctx){ return ctx.dataset.label+': '+(ctx.raw==null ? 'sin descarga' : Number(ctx.raw).toLocaleString('es-CO')); }
+          label:function(ctx){ return ctx.dataset.label+': '+(ctx.raw==null ? 'sin descarga' : Number(ctx.raw).toLocaleString('es-CO')); },
+          footer:its=>'Llegadas al gestor: '+its.filter(i=>i.dataset.stack==='llegadas').reduce((s,i)=>s+i.raw,0).toLocaleString('es-CO')
         }},
         datalabels:{display:false},
       },
       scales:{
-        x:{ticks:{font:{size:10}, maxRotation:45}},
-        y:{grace:'10%', ticks:{font:{size:11}}, title:{display:true, text:'Respuestas / Nuevos', font:{size:11}}},
+        x:{stacked:true, ticks:{font:{size:10}, maxRotation:45}},
+        y:{stacked:true, grace:'10%', ticks:{font:{size:11}}, title:{display:true, text:'Respuestas / Llegadas al gestor', font:{size:11}}},
         y1:{position:'right', grace:'5%', ticks:{font:{size:10}, color:'#e67e22'}, title:{display:true, text:'En Trámite', font:{size:10}, color:'#e67e22'}, grid:{drawOnChartArea:false}},
       }
     }
@@ -12258,15 +12291,14 @@ function epRenderRanking(){
 
   const labels = datos.map(g=>g.gestor||'');
   const resp = datos.map(function(g){return g.total_respuestas;});
-  const nuev = datos.map(function(g){return g.total_nuevos;});
 
   const dlH = {display:_epDatalabels, formatter:function(v){return v>0?v:'';}, color:'#1a1a1a', font:{weight:'bold',size:10}, anchor:'end', align:'right'};
 
   _chEpRanking = new Chart(canvas, {
     type:'bar',
     data:{ labels:labels, datasets:[
-      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', datalabels:dlH},
-      {label:'Nuevos', data:nuev, backgroundColor:'#4472C4', datalabels:dlH},
+      {label:'Respuestas', data:resp, backgroundColor:'#06d6a0', stack:'respuestas', datalabels:dlH},
+      ..._epBarrasLlegadas(datos, ''),
     ]},
     options:{
       indexAxis:'y',
@@ -12274,12 +12306,12 @@ function epRenderRanking(){
       layout:{padding:{right:30}},
       plugins:{
         legend:_epLeyenda(),
-        tooltip:{mode:'index', intersect:false},
+        tooltip:{mode:'index', intersect:false, callbacks:{footer:its=>'Llegadas al gestor: '+its.filter(i=>i.dataset.stack==='llegadas').reduce((s,i)=>s+i.raw,0).toLocaleString('es-CO')}},
         datalabels:{display:false},
       },
       scales:{
-        x:{grace:'5%', ticks:{font:{size:10}}, title:{display:true, text:'Cantidad', font:{size:10}}},
-        y:{ticks:{font:{size:10}, autoSkip:false}},
+        x:{stacked:true, grace:'5%', ticks:{font:{size:10}}, title:{display:true, text:'Cantidad', font:{size:10}}},
+        y:{stacked:true, ticks:{font:{size:10}, autoSkip:false}},
       }
     }
   });
@@ -12315,9 +12347,14 @@ function epRenderTabla(){
   html += '<button onclick="epExportarExcel()" style="font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer;white-space:nowrap">↓ Excel</button>';
   html += '</div><div style="display:inline-block;overflow-x:auto;max-width:100%">';
   html += '<table style="border-collapse:collapse;font-size:11px;width:auto"><thead><tr>';
-  html += '<th style="'+thSt+'">#</th><th style="'+thSt+';text-align:left">'+X.quien+'</th>';
-  html += '<th style="'+thSt+'">Respuestas</th><th style="'+thSt+'">Nuevos</th><th style="'+thSt+'" title="'+(ft ? 'Según la descarga del '+_epFechaLbl(ft) : 'Ese día no hubo descarga')+'">En Trámite</th>'+(elec ? '<th style="'+thSt+'" title="Gestores distintos que le respondieron">Gestores</th>' : '<th style="'+thSt+'" title="Respuestas menos nuevos: positivo = redujo su carga">Neto</th>')+'<th style="'+thSt+'" title="Promedio de días hábiles entre la llegada del radicado y su respuesta">Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span></th>';
-  if(!_epDia) html += '<th style="'+thSt+'">Resp./Día</th><th style="'+thSt+'">Nuevos/Día</th><th style="'+thSt+'" title="Días con al menos una respuesta">Días con Resp.</th>';
+  const th2 = (txt,tip,ex) => '<th rowspan="2" style="'+thSt+(ex||'')+'"'+(tip ? ' title="'+tip+'"' : '')+'>'+txt+'</th>';
+  html += th2('#')+th2(X.quien,'',';text-align:left')+th2('Respuestas');
+  html += '<th colspan="'+(_EP_LLEGADAS.length+1)+'" style="'+thSt+'" title="Veces que le llegó un radicado para revisar. Un mismo radicado puede llegar varias veces">Llegadas al gestor</th>';
+  html += th2('En Trámite', ft ? 'Según la descarga del '+_epFechaLbl(ft) : 'Ese día no hubo descarga');
+  html += elec ? th2('Gestores','Gestores distintos que le respondieron') : th2('Neto','Respuestas menos llegadas: positivo = redujo su carga');
+  html += th2('Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span>','Promedio de días hábiles entre la llegada del radicado y su respuesta');
+  if(!_epDia) html += th2('Resp./Día')+th2('Llegadas/Día')+th2('Días con Resp.','Días con al menos una respuesta');
+  html += '</tr><tr>'+_EP_LLEGADAS.map(x=>'<th style="'+thSt+';font-weight:600" title="'+x.tip+'">'+x.lbl+'</th>').join('')+'<th style="'+thSt+'">Total</th>';
   html += '</tr></thead><tbody>';
   gs.forEach(function(g, i){
     const neto = g.total_respuestas - g.total_nuevos;
@@ -12325,7 +12362,8 @@ function epRenderTabla(){
     html += td(i+1, ';color:var(--text3)');
     html += '<td style="padding:5px 9px;font-weight:600;border:'+brd+';white-space:nowrap;text-align:left">'+_icnEleEsc(g.gestor)+'</td>';
     html += num(g.total_respuestas, i, 'respuestas', '#059669');
-    html += num(g.total_nuevos, i, 'nuevos', '#4472C4');
+    _EP_LLEGADAS.forEach(x=>{ html += num(g[x.k]||0, i, x.k, x.color); });
+    html += num(g.total_nuevos, i, 'nuevos', 'var(--text)');
     html += ft ? num(g.en_tramite, i, 'tramite', '#e67e22') : td('—');
     html += elec ? td(g.n_gestores || '—') : td('<span style="font-weight:700;color:'+netoCol(neto)+'">'+(neto>0?'+':'')+neto+'</span>');
     html += td(dias(g.dias_resp));
@@ -12335,7 +12373,9 @@ function epRenderTabla(){
   const T = ';background:var(--bg3);font-weight:700';
   const netoT = sum('total_respuestas') - sum('total_nuevos');
   html += '<tr>'+td('',T)+'<td style="padding:5px 9px;border:'+brd+';white-space:nowrap;text-align:left'+T+'">Total ('+gs.filter(g=>!g.sin_identificar).length+' '+X.plural+')</td>';
-  html += num(sum('total_respuestas'), -1, 'respuestas', '#059669', T)+num(sum('total_nuevos'), -1, 'nuevos', '#4472C4', T);
+  html += num(sum('total_respuestas'), -1, 'respuestas', '#059669', T);
+  _EP_LLEGADAS.forEach(x=>{ html += num(sum(x.k)||0, -1, x.k, x.color, T); });
+  html += num(sum('total_nuevos'), -1, 'nuevos', 'var(--text)', T);
   html += ft ? num(sum('en_tramite'), -1, 'tramite', '#e67e22', T) : td('—',T);
   html += elec ? td('—',T) : td('<span style="color:'+netoCol(netoT)+'">'+(netoT>0?'+':'')+netoT+'</span>',T);
   const nT = sum('n_tiempos');
@@ -12361,10 +12401,10 @@ async function epExportarExcel(){
   if(!gs.length) return;
   const cols = [
     {header:'#', key:'n', width:5}, {header:_EP_TXT[_epModo].quien, key:'gestor', width:40},
-    {header:'Respuestas', key:'total_respuestas', width:14}, {header:'Nuevos', key:'total_nuevos', width:14},
+    {header:'Respuestas', key:'total_respuestas', width:14}, ..._EP_LLEGADAS.map(x=>({header:x.lbl, key:x.k, width:18})), {header:'Total llegadas', key:'total_nuevos', width:14},
     {header:'En Trámite', key:'en_tramite', width:14}, (_epModo==='electricista' ? {header:'Gestores', key:'n_gestores', width:10} : {header:'Neto', key:'neto', width:10}),
     {header:'Días en responder (prom. hábiles)', key:'dias_resp', width:30},
-    {header:'Resp./Día', key:'prom_resp', width:12}, {header:'Nuevos/Día', key:'prom_nuevos', width:12},
+    {header:'Resp./Día', key:'prom_resp', width:12}, {header:'Llegadas/Día', key:'prom_nuevos', width:12},
     {header:'Días con Resp.', key:'dias_activo', width:14},
   ];
   const filas = gs.map((g,i)=>Object.assign({}, g, {n:i+1, neto:g.total_respuestas-g.total_nuevos, en_tramite:_epTabla.fecha_tramite ? g.en_tramite : null}));
@@ -12372,7 +12412,8 @@ async function epExportarExcel(){
 }
 
 // ---- Detalle: radicados detrás de un número ----
-const _EP_METRICAS = {respuestas:'Respuestas', nuevos:'Nuevos asignados', tramite:'En Trámite'};
+const _EP_METRICAS = {respuestas:'Respuestas', nuevos:'Llegadas al gestor', tramite:'En Trámite',
+  ...Object.fromEntries(_EP_LLEGADAS.map(x=>[x.k, x.lbl]))};
 function _epColsDetalle(metrica){
   const hora = f => f.fecha_hora ? f.fecha_hora.slice(0,16) : 'Entre '+f.rango;
   const comunes = [['Tipo', f=>f.tipo], ['Zona', f=>f.zona], ['Municipio', f=>f.municipio]];
@@ -12383,7 +12424,7 @@ function _epColsDetalle(metrica){
     ['Estado anterior', f=>f.estado_anterior],
     ['Estado actual', f=>f.estado_actual+(f.avanzo ? ' (pasó al siguiente paso: '+(f.gestor_siguiente||'sin gestor')+')' : f.recargado ? ' (respondido y vuelto a cargar)' : '')],
     ['Paso', f=>f.paso+(f.paso_nuevo ? ' → '+f.paso_nuevo : '')]].concat(comunes);
-  if(metrica==='nuevos') return [['Fecha de llegada', f=>f.estimada ? f.fecha+' (aprox.)' : f.fecha_hora.slice(0,16)], ['Radicado', f=>f.radicado], ...quien,
+  if(metrica==='nuevos' || _EP_LLEGADAS.some(x=>x.k===metrica)) return [['Por qué llegó', f=>({nueva:'Solicitud nueva', recargue:'Recargue', paso:'Cambio de paso'})[f.llegada]||''], ['Fecha de llegada', f=>f.estimada ? f.fecha+' (aprox.)' : f.fecha_hora.slice(0,16)], ['Radicado', f=>f.radicado], ...quien,
     ['Fecha tomada de', f=>f.origen], ['Estado', f=>f.estado_actual], ['Paso', f=>f.paso],
     ['Creación', f=>(f.fecha_crea||'').slice(0,16)]].concat(comunes);
   return [['Días hábiles', f=>f.dias==null ? '—' : f.dias], ['Radicado', f=>f.radicado], ...quien,
