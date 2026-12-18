@@ -2377,7 +2377,7 @@ html,body{overflow-x:hidden;margin:0}
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
             <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" id="ep-ranking-tit" data-exp-titulo>Ranking de Gestores</div>
             <div style="display:flex;gap:2px">
-              <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-ranking','eval_personas_ranking',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
+              <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-ranking','eval_personas_pendientes',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
             </div>
           </div>
           <div style="position:relative;height:400px">
@@ -12250,7 +12250,7 @@ function _epBarras(partes, pila, filas, eje){
           if(!v || !esc || !ch.chartArea) return false;
           const largo = Math.abs(esc.getPixelForValue(v) - esc.getPixelForValue(0));
           if(eje) return largo >= 13;
-          const grueso = ch.chartArea.height / ch.data.labels.length * .36;
+          const grueso = ch.chartArea.height / ch.data.labels.length * (pila==='tramite' ? .7 : .36);
           return grueso >= 9 && largo >= 8*String(v).length+2;
         }},
         // El total de respuestas es el dato principal: va más grande.
@@ -12317,13 +12317,49 @@ function epRenderDiario(){
   });
 }
 
-// ---- Chart: Ranking de Gestores ----
+// ---- Chart: Pendientes por antigüedad (en Electricistas sigue el ranking) ----
+// Días hábiles desde que le llegó lo que el gestor tiene En Trámite.
+const _EP_ANTIGUEDAD = [
+  {k:'ant_mas', lbl:'Más de 30 días', color:'#9a3412'},
+  {k:'ant_30', lbl:'16 a 30 días', color:'#e67e22'},
+  {k:'ant_15', lbl:'6 a 15 días', color:'#f7b977', txt:'#3f2a12'},
+  {k:'ant_5', lbl:'0 a 5 días', color:'#fde7cf', txt:'#3f2a12'},
+];
+function _epRenderAntiguedad(canvas){
+  const tit = document.getElementById('ep-ranking-tit'), ft = _epTabla?.fecha_tramite;
+  if(tit) tit.textContent = 'Pendientes por Antigüedad (días hábiles)'+(ft ? ' — al iniciar el '+_epFechaLbl(ft) : '');
+  const gs = _epTabla?.por_gestor || [];
+  const datos = !ft ? [] : gs.map((g,i)=>Object.assign({i}, g)).filter(g=>g.en_tramite)
+    .sort((a,b)=>b.ant_mas-a.ant_mas || b.ant_30-a.ant_30 || b.en_tramite-a.en_tramite).slice(0, 15);
+  if(!datos.length){ canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height); return; }
+  const n = v => v.toLocaleString('es-CO');
+  _chEpRanking = new Chart(canvas, {
+    type:'bar',
+    data:{ labels:datos.map(g=>g.gestor||''), datasets:_epBarras(_EP_ANTIGUEDAD, 'tramite', datos, '') },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false,
+      layout:{padding:{right:30}},
+      onClick:(e,els)=>{ if(els.length) epVerDetalle(datos[els[0].index].i, _EP_ANTIGUEDAD[els[0].datasetIndex].k); },
+      onHover:(e,els)=>{ if(e.native) e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+      plugins:{
+        legend:_epLeyenda(),
+        tooltip:{mode:'index', intersect:false, callbacks:{footer:its=>its.length ? ['En Trámite: '+n(datos[its[0].dataIndex].en_tramite), 'Clic en un color para ver los radicados'] : ''}},
+        datalabels:{display:false},
+      },
+      scales:{
+        x:{stacked:true, grace:'5%', ticks:{font:{size:10}}, title:{display:true, text:'Radicados En Trámite', font:{size:10}}},
+        y:{stacked:true, ticks:{font:{size:10}, autoSkip:false}},
+      }
+    }
+  });
+}
 function epRenderRanking(){
   const canvas = document.getElementById('ch-ep-ranking');
   if(!canvas) return;
   if(_chEpRanking){ _chEpRanking.destroy(); _chEpRanking=null; }
   const stray = Chart.getChart(canvas); if(stray) stray.destroy();
 
+  if(_epModo!=='electricista'){ _epRenderAntiguedad(canvas); return; }
   const tit = document.getElementById('ep-ranking-tit');
   if(tit) tit.textContent = _EP_TXT[_epModo].ranking+' — '+(_epDia ? _epFechaLbl(_epDia) : 'todo el período');
   const datos = (_epTabla?.por_gestor || []).filter(g=>!g.sin_identificar && (g.total_respuestas || g.total_nuevos)).slice(0, 15);
@@ -12371,10 +12407,11 @@ function epRenderCuenta(){
   if(!hay){ el.innerHTML = ''; return; }
   const [quien, resto] = _epQuien();
   const flecha = (d,s,tip) => '<button type="button" class="be-modo-btn be-icon-btn" onclick="epNavDia('+d+')" title="'+tip+'" style="width:20px;height:20px;font-size:10px;flex-shrink:0">'+s+'</button>';
-  const titulo = '<div style="font-size:14px;font-weight:800;color:var(--text1)">'+_icnEleEsc(quien)+'</div>'
-    +(resto ? '<div style="font-size:11px;color:var(--text2)">'+_icnEleEsc(resto)+'</div>' : '')
-    +'<div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:700;color:var(--text2);margin:3px 0 6px">'
-    +flecha(-1,'◀','Día anterior')+_epFechaLbl(_epDia)+flecha(1,'▶','Día siguiente')+'</div>';
+  const titulo = '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-bottom:4px">'
+    +'<div style="text-align:left;min-width:0"><span style="font-size:14px;font-weight:800;color:var(--text1)">'+_icnEleEsc(quien)+'</span>'
+    +(resto ? '<span style="font-size:11px;color:var(--text2);margin-left:8px">'+_icnEleEsc(resto)+'</span>' : '')+'</div>'
+    +'<div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--text2);margin-left:auto">'
+    +flecha(-1,'◀','Día anterior')+_epFechaLbl(_epDia)+flecha(1,'▶','Día siguiente')+'</div></div>';
   const marco = x => '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3)">'+titulo+x+'</div>';
   if(!c){ el.innerHTML = marco('<div style="font-size:11px;color:var(--text3);padding:6px">Falta la descarga de este día o la del siguiente: sin las dos no se puede hacer la cuenta.</div>'); return; }
   const n = v => v.toLocaleString('es-CO');
@@ -12383,14 +12420,16 @@ function epRenderCuenta(){
   // Respondió y Le llegaron son los MISMOS números de la gráfica (día
   // calendario). Lo que cayó fuera de las horas de descarga va en casilla aparte.
   const resp = (_epTabla.por_gestor||[]).reduce((s,g)=>s+g.total_respuestas, 0);
-  const lleg = c.llegaron - c.lleg_madrugada + c.lleg_antes;
-  const madrugada = c.lleg_madrugada - (c.respondio + c.resp_antes - resp);
+  const lleg = c.llegaron - c.lleg_madrugada + c.lleg_antes + c.lleg_despues;
+  const madrugada = c.lleg_madrugada - (c.respondio + c.resp_antes + c.resp_despues - resp) ;
+  const despues = c.resp_despues - c.lleg_despues;   // movimientos tras la descarga de cierre
   const ajuste = (v,txt) => v ? signo(v>0?'+':'−')+caja(n(Math.abs(v)),txt,'var(--text3)') : '';
-  const porHora = [[-c.lleg_antes,'Ya estaban en los '+n(c.inicio)], [c.resp_antes,'Respondidas antes de las '+c.hora], [madrugada,'Madrugada siguiente']].filter(x=>x[0]);
+  const porHora = [[-c.lleg_antes,'Ya estaban en los '+n(c.inicio)], [c.resp_antes,'Respondidas antes de las '+c.hora], [madrugada,'Madrugada siguiente'], [despues,'Después de las '+c.hora_sig]].filter(x=>x[0]);
   const notas = [];
   if(c.lleg_antes) notas.push('De las '+n(lleg)+' llegadas, '+n(c.lleg_antes)+(c.lleg_antes===1?' entró':' entraron')+' antes de las '+c.hora+', hora de la descarga: ya se contaron en los '+n(c.inicio)+' y no se suman otra vez.');
   if(c.resp_antes) notas.push('De las '+n(resp)+' respuestas, '+n(c.resp_antes)+(c.resp_antes===1?' fue':' fueron')+' antes de las '+c.hora+': ya no estaban en los '+n(c.inicio)+' y no se restan otra vez.');
   if(madrugada) notas.push('Madrugada siguiente: '+(madrugada>0?'+':'−')+n(Math.abs(madrugada))+' por movimientos antes de la descarga de las '+c.hora_sig+'.');
+  if(despues) notas.push('Después de la descarga de cierre ('+c.hora_sig+') hubo '+n(c.resp_despues)+' respuestas y '+n(c.lleg_despues)+' llegadas.');
   const ot = [];
   if(c.ya_tenia) ot.push(n(c.ya_tenia)+' de las llegadas son recargues de radicados que ya tenía');
   if(c.ajenos) ot.push(n(c.ajenos)+' de las respuestas fueron a radicados que estaban a nombre de otro gestor');
@@ -12399,14 +12438,13 @@ function epRenderCuenta(){
   if(c.de_otro) ot.push(n(c.de_otro)+' le pasaron de otro gestor');
   if(c.no_vienen) ot.push(n(c.no_vienen)+' ya no vienen en la descarga siguiente');
   const nomOtros = c.ya_tenia===-c.otros ? 'Recargues que ya tenía' : _epFiltros.gestor ? 'Cambios entre gestores' : 'Otros ajustes';
-  if(c.otros) notas.push('<b>'+nomOtros+':</b> '+(ot.join(' · ') || 'movimientos entre las dos descargas que el archivo no alcanza a detallar')+'.');
-  el.innerHTML = marco('<div style="display:flex;align-items:flex-start;justify-content:center;gap:6px 10px;flex-wrap:wrap">'
+  if(c.otros) notas.push(nomOtros+': '+(ot.join(' · ') || 'movimientos entre las dos descargas que el archivo no alcanza a detallar')+'.');
+  el.innerHTML = marco('<div title="'+_icnEleEsc(notas.join('\n'))+'" style="display:flex;align-items:flex-start;justify-content:center;gap:6px 10px;flex-wrap:wrap">'
     +caja(n(c.inicio),'Inició con','#e67e22')+signo('−')+caja(n(resp),'Respondió','#047857')
     +signo('+')+caja(n(lleg),'Le llegaron','#64748b')
     +(porHora.length>1 ? ajuste(porHora.reduce((s,x)=>s+x[0], 0),'Ajuste por hora de descarga') : porHora.map(x=>ajuste(x[0],x[1])).join(''))
     +ajuste(c.otros, nomOtros)
-    +signo('=')+caja(n(c.fin),'Al día siguiente','#e67e22')+'</div>'
-    +notas.map(x=>'<div style="font-size:11px;color:var(--text3);margin-top:4px;line-height:1.3">'+x+'</div>').join(''));
+    +signo('=')+caja(n(c.fin),'Al día siguiente','#e67e22')+'</div>');
 }
 
 // ---- Tabla de gestores ----
@@ -12418,6 +12456,8 @@ function epRenderTabla(){
   if(!gs.length){ el.innerHTML='<div style="text-align:center;padding:20px;color:var(--text3)">Sin datos para '+(_epDia ? 'el '+_epFechaLbl(_epDia) : 'el período seleccionado')+'</div>'; return; }
 
   const brd = '1px solid var(--border)';
+  // Línea gruesa que separa los bloques: persona | respuestas | llegadas | estado.
+  const gr = '2px solid #7b8ba3', G = ';border-left:'+gr;
   const thSt = 'padding:6px 10px;font-size:11px;font-weight:700;color:var(--text);background:var(--bg3);white-space:nowrap;text-align:center;position:sticky;top:0;border:'+brd;
   const sum = k => gs.reduce((s,g)=>s+g[k],0);
   const X = _EP_TXT[_epModo], elec = _epModo==='electricista';
@@ -12439,17 +12479,17 @@ function epRenderTabla(){
   let html = '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-bottom:6px">';
   html += '<button onclick="epExportarExcel()" style="font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer;white-space:nowrap">↓ Excel</button>';
   html += '</div><div style="display:inline-block;overflow-x:auto;max-width:100%">';
-  html += '<table style="border-collapse:collapse;font-size:11px;width:auto"><thead><tr>';
+  html += '<table style="border-collapse:collapse;font-size:11px;width:auto;border:'+gr+'"><thead style="border-bottom:'+gr+'"><tr>';
   const th2 = (txt,tip,ex) => '<th rowspan="2" style="'+thSt+(ex||'')+'"'+(tip ? ' title="'+tip+'"' : '')+'>'+txt+'</th>';
   html += th2('#')+th2(X.quien,'',';text-align:left');
-  html += '<th colspan="'+(_EP_RESULTADOS.length+1)+'" style="'+thSt+'" title="Veces que el gestor respondió un radicado, y en qué terminó cada respuesta">Respuestas</th>';
-  html += '<th colspan="'+(_EP_LLEGADAS.length+1)+'" style="'+thSt+'" title="Veces que le llegó un radicado para revisar. Un mismo radicado puede llegar varias veces">Llegadas al gestor</th>';
-  html += th2('En Trámite<br><span style="font-size:9px;font-weight:400">(al iniciar el día)</span>', ft ? 'Según la descarga de la mañana del '+_epFechaLbl(ft)+', antes del trabajo de ese día' : 'Ese día no hubo descarga');
+  html += '<th colspan="'+(_EP_RESULTADOS.length+1)+'" style="'+thSt+G+'" title="Veces que el gestor respondió un radicado, y en qué terminó cada respuesta">Respuestas</th>';
+  html += '<th colspan="'+(_EP_LLEGADAS.length+1)+'" style="'+thSt+G+'" title="Veces que le llegó un radicado para revisar. Un mismo radicado puede llegar varias veces">Llegadas al gestor</th>';
+  html += th2('En Trámite<br><span style="font-size:9px;font-weight:400">(al iniciar el día)</span>', ft ? 'Según la descarga de la mañana del '+_epFechaLbl(ft)+', antes del trabajo de ese día' : 'Ese día no hubo descarga', G);
   html += elec ? th2('Gestores','Gestores distintos que le respondieron') : th2('Neto','Respuestas menos llegadas: positivo = redujo su carga');
   html += th2('Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span>','Promedio de días hábiles entre la llegada del radicado y su respuesta');
-  if(!_epDia) html += th2('Resp./Día')+th2('Llegadas/Día')+th2('Días con Resp.','Días con al menos una respuesta');
-  const thP = ps => ps.map(x=>'<th style="'+thSt+';font-weight:600" title="'+x.tip+'">'+x.lbl+'</th>').join(''), thT = '<th style="'+thSt+'">Total</th>';
-  html += '</tr><tr>'+thT+thP(_EP_RESULTADOS)+thP(_EP_LLEGADAS)+thT;
+  if(!_epDia) html += th2('Resp./Día','',G)+th2('Llegadas/Día')+th2('Días con Resp.','Días con al menos una respuesta');
+  const thP = (ps,g) => ps.map((x,i)=>'<th style="'+thSt+(g && !i ? G : '')+';font-weight:600" title="'+x.tip+'">'+x.lbl+'</th>').join(''), thT = g => '<th style="'+thSt+(g||'')+'">Total</th>';
+  html += '</tr><tr>'+thT(G)+thP(_EP_RESULTADOS)+thP(_EP_LLEGADAS,true)+thT();
   html += '</tr></thead><tbody>';
   const TR = ';font-size:14px;background:rgba(6,214,160,.14)';   // total de respuestas: el dato principal
   gs.forEach(function(g, i){
@@ -12457,28 +12497,28 @@ function epRenderTabla(){
     html += '<tr onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">';
     html += td(i+1, ';color:var(--text3)');
     html += '<td style="padding:5px 9px;font-weight:600;border:'+brd+';white-space:nowrap;text-align:left">'+_icnEleEsc(g.gestor)+'</td>';
-    html += num(g.total_respuestas, i, 'respuestas', '#047857', TR);
+    html += num(g.total_respuestas, i, 'respuestas', '#047857', TR+G);
     _EP_RESULTADOS.forEach(x=>{ html += num(g[x.k]||0, i, x.k, x.colorNum||x.color); });
-    _EP_LLEGADAS.forEach(x=>{ html += num(g[x.k]||0, i, x.k, x.color); });
+    _EP_LLEGADAS.forEach((x,j)=>{ html += num(g[x.k]||0, i, x.k, x.color, j ? '' : G); });
     html += num(g.total_nuevos, i, 'nuevos', 'var(--text)');
-    html += ft ? num(g.en_tramite, i, 'tramite', '#e67e22') : td('—');
+    html += ft ? num(g.en_tramite, i, 'tramite', '#e67e22', G) : td('—',G);
     html += elec ? td(g.n_gestores || '—') : td('<span style="font-weight:700;color:'+netoCol(neto)+'">'+(neto>0?'+':'')+neto+'</span>');
     html += td(dias(g.dias_resp));
-    if(!_epDia) html += td(g.prom_resp)+td(g.prom_nuevos)+td(g.dias_activo);
+    if(!_epDia) html += td(g.prom_resp,G)+td(g.prom_nuevos)+td(g.dias_activo);
     html += '</tr>';
   });
   const T = ';background:var(--bg3);font-weight:700';
   const netoT = sum('total_respuestas') - sum('total_nuevos');
-  html += '<tr>'+td('',T)+'<td style="padding:5px 9px;border:'+brd+';white-space:nowrap;text-align:left'+T+'">Total ('+gs.filter(g=>!g.sin_identificar).length+' '+X.plural+')</td>';
-  html += num(sum('total_respuestas'), -1, 'respuestas', '#047857', T+TR);
+  html += '<tr style="border-top:'+gr+'">'+td('',T)+'<td style="padding:5px 9px;border:'+brd+';white-space:nowrap;text-align:left'+T+'">Total ('+gs.filter(g=>!g.sin_identificar).length+' '+X.plural+')</td>';
+  html += num(sum('total_respuestas'), -1, 'respuestas', '#047857', T+TR+G);
   _EP_RESULTADOS.forEach(x=>{ html += num(sum(x.k)||0, -1, x.k, x.colorNum||x.color, T); });
-  _EP_LLEGADAS.forEach(x=>{ html += num(sum(x.k)||0, -1, x.k, x.color, T); });
+  _EP_LLEGADAS.forEach((x,j)=>{ html += num(sum(x.k)||0, -1, x.k, x.color, j ? T : T+G); });
   html += num(sum('total_nuevos'), -1, 'nuevos', 'var(--text)', T);
-  html += ft ? num(sum('en_tramite'), -1, 'tramite', '#e67e22', T) : td('—',T);
+  html += ft ? num(sum('en_tramite'), -1, 'tramite', '#e67e22', T+G) : td('—',T+G);
   html += elec ? td('—',T) : td('<span style="color:'+netoCol(netoT)+'">'+(netoT>0?'+':'')+netoT+'</span>',T);
   const nT = sum('n_tiempos');
   html += td(dias(nT ? Math.round(gs.reduce((s,g)=>s+(g.dias_resp||0)*g.n_tiempos,0)/nT*10)/10 : null),T);
-  if(!_epDia) html += td('—',T)+td('—',T)+td('—',T);
+  if(!_epDia) html += td('—',T+G)+td('—',T)+td('—',T);
   html += '</tr></tbody></table></div>';
   el.innerHTML = html;
 }
@@ -12511,7 +12551,8 @@ async function epExportarExcel(){
 
 // ---- Detalle: radicados detrás de un número ----
 const _EP_METRICAS = {respuestas:'Respuestas', nuevos:'Llegadas al gestor', tramite:'En Trámite',
-  ...Object.fromEntries(_EP_RESULTADOS.concat(_EP_LLEGADAS).map(x=>[x.k, x.lbl]))};
+  ...Object.fromEntries(_EP_RESULTADOS.concat(_EP_LLEGADAS).map(x=>[x.k, x.lbl])),
+  ...Object.fromEntries(_EP_ANTIGUEDAD.map(x=>[x.k, 'En Trámite · '+x.lbl+' hábiles']))};
 function _epColsDetalle(metrica){
   const hora = f => f.fecha_hora ? f.fecha_hora.slice(0,16) : 'Entre '+f.rango;
   const comunes = [['Tipo', f=>f.tipo], ['Zona', f=>f.zona], ['Municipio', f=>f.municipio]];
@@ -12536,7 +12577,7 @@ async function epVerDetalle(i, metrica){
   if(!wrap || !_epTabla) return;
   const gestor = i >= 0 ? _epTabla.por_gestor[i].gestor : '';
   const r = _epRangoTabla();
-  const cuando = metrica==='tramite' ? 'descarga del '+_epFechaLbl(_epTabla.fecha_tramite)
+  const cuando = metrica==='tramite' || metrica.startsWith('ant_') ? 'descarga del '+_epFechaLbl(_epTabla.fecha_tramite)
     : _epDia ? _epFechaLbl(_epDia) : _epFechaLbl(_epTabla.desde)+' a '+_epFechaLbl(_epTabla.hasta);
   wrap.classList.remove('hidden');
   document.getElementById('ep-det-gestor').textContent = _EP_METRICAS[metrica]+' — '+(gestor || 'Todos los '+_EP_TXT[_epModo].plural)+' · '+cuando;
