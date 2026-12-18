@@ -5853,7 +5853,9 @@ html,body{overflow-x:hidden;margin:0}
       <label>Subestación</label>
       <div class="msel" id="msel-ac-subestacion"></div>
       <label>Nombre Spard</label>
+      <button type="button" class="be-modo-btn be-icon-btn" style="width:22px;height:22px;font-size:10px" onclick="acPasoAlimentador(-1)" title="Alimentador anterior (también con las flechas del teclado)">◀</button>
       <div class="msel" id="msel-ac-alimentador"></div>
+      <button type="button" class="be-modo-btn be-icon-btn" style="width:22px;height:22px;font-size:10px" onclick="acPasoAlimentador(1)" title="Alimentador siguiente (también con las flechas del teclado)">▶</button>
       <!-- Desglosar/N2-1 -- pedido explícito ("los quiero en ese lugar"),
            antes en su propia fila arriba de la gráfica. Viven DENTRO del
            filtro compartido (#ac-filtro) para quedar en esa misma fila,
@@ -25372,24 +25374,20 @@ function acRenderChart(){
 // Subestación/Tipo/Liquidación/Ciclo actuales -- el cruce dinámico de
 // acAplicarFiltros ya la dejó acotada ahí). Se ignora si el foco está en
 // un campo de texto/select/fecha o si no estamos en esta vista.
-function acPasoAlimentador(delta){
-  const st = MSEL['msel-ac-alimentador'];
-  const lista = st ? st.opciones.map(o=>o.value) : [];
-  if(!lista.length) return;
-  const actuales = mselValores('msel-ac-alimentador');
-  let idx = actuales.length===1 ? lista.indexOf(actuales[0]) : -1;
-  idx = idx<0 ? 0 : (idx + delta + lista.length) % lista.length;
-  mselSetSeleccion('msel-ac-alimentador', [lista[idx]]);
-}
+function acPasoAlimentador(delta){ mselPaso('msel-ac-alimentador', delta); }
 
 document.addEventListener('keydown', (ev)=>{
-  if(ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+  const d = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[ev.key];
+  if(!d || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+  // offsetParent y no solo .hidden: la pestaña puede estar activa dentro
+  // de un módulo que no se está viendo, y no debe robarle las flechas.
+  const filtro = document.getElementById('msel-ac-alimentador');
   const vista = document.getElementById('alim3-tab-ciclos');
-  if(!vista || vista.classList.contains('hidden')) return;
+  if(!vista || vista.classList.contains('hidden') || !filtro || filtro.offsetParent === null) return;
   const tagActivo = document.activeElement && document.activeElement.tagName;
   if(['INPUT','SELECT','TEXTAREA'].includes(tagActivo)) return;
   ev.preventDefault();
-  acPasoAlimentador(ev.key==='ArrowDown' ? 1 : -1);
+  acPasoAlimentador(d);
 });
 
 // Flechas ◀/▶ del teclado para cambiar de alimentador en "Detalle por
@@ -25732,15 +25730,7 @@ function cgcCicToggleProteccion(){
   cgcCicRenderChart();
 }
 
-function cgcCicNavAlim(delta){
-  const alims=mselValores('msel-cgccic-alimentador');
-  const opciones=[...new Set(cgcCicFilasFiltradasSinRango('alimentador').map(f=>f.alimentador).filter(Boolean))].sort();
-  if(!opciones.length) return;
-  const actual=alims.length===1?alims[0]:null;
-  const idx=actual?opciones.indexOf(actual):-1;
-  const nuevo=opciones[Math.max(0,Math.min(opciones.length-1,(idx<0?(delta>0?0:opciones.length-1):idx+delta)))];
-  if(nuevo){ mselSetSeleccion('msel-cgccic-alimentador',[nuevo]); cgcCicAplicarFiltros(); }
-}
+function cgcCicNavAlim(delta){ mselPaso('msel-cgccic-alimentador', delta); }
 
 function cgcCicRenderChart(){
   const dark=document.documentElement.getAttribute('data-theme')==='dark';
@@ -37332,6 +37322,27 @@ function mselToggleValor(id, valor, marcado){
   st.onChange && st.onChange();
 }
 
+// Pasa a la opción anterior/siguiente (deja SOLO esa elegida; da la vuelta
+// al llegar al final). Si el panel está abierto con algo escrito en el
+// buscador, recorre únicamente los resultados. Al terminar devuelve el
+// cursor al buscador, porque mselRender lo vuelve a crear.
+const MSEL_CON_FLECHAS = new Set(['msel-ac-alimentador', 'msel-cgccic-alimentador']);
+function mselPaso(id, delta){
+  const st = MSEL[id]; if(!st) return;
+  const filtro = st.abierto ? (st.filtro||'').trim().toLowerCase() : '';
+  const lista = st.opciones.filter(o => !filtro || o.label.toLowerCase().includes(filtro)).map(o=>o.value);
+  if(!lista.length) return;
+  const act = [...st.seleccion];
+  const idx = act.length===1 ? lista.indexOf(act[0]) : -1;
+  const nuevo = idx<0 ? (delta>0 ? 0 : lista.length-1) : (idx + delta + lista.length) % lista.length;
+  mselSetSeleccion(id, [lista[nuevo]]);
+  if(!st.abierto) return;
+  const busc = document.querySelector(`#${id}-panel .msel-search`);
+  if(busc){ busc.focus({preventScroll:true}); busc.setSelectionRange(busc.value.length, busc.value.length); }
+  const marcado = document.querySelector(`#${id}-opciones input:checked`);
+  if(marcado) marcado.closest('label').scrollIntoView({block:'nearest'});
+}
+
 function mselTogglePanel(id){
   const abrirEste = MSEL[id] && !MSEL[id].abierto;
   Object.keys(MSEL).forEach(k=>{ MSEL[k].abierto = false; });
@@ -37384,6 +37395,14 @@ function mselFiltrar(id, texto){
 // resultado que coincida con lo tipeado, sin tener que ir a tildar el
 // checkbox a mano.
 function mselEnterBuscador(ev, id){
+  // ↑ ↓ (y ← → con el buscador vacío) recorren la lista sin cerrarla --
+  // pedido explícito. Solo en los filtros de Nombre Spard de Ciclos.
+  if(MSEL_CON_FLECHAS.has(id)){
+    const vacio = !ev.target.value;
+    const d = ev.key==='ArrowDown' || (vacio && ev.key==='ArrowRight') ? 1
+            : ev.key==='ArrowUp' || (vacio && ev.key==='ArrowLeft') ? -1 : 0;
+    if(d){ ev.preventDefault(); ev.stopPropagation(); mselPaso(id, d); return; }
+  }
   if(ev.key !== 'Enter') return;
   ev.preventDefault();
   const st = MSEL[id]; if(!st) return;
