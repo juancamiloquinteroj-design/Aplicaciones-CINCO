@@ -12209,6 +12209,11 @@ const _EP_LLEGADAS = [
   {k:'recargue', lbl:'Recargues', color:'#8064A2', tip:'Radicados creados antes: el usuario volvió a cargar los documentos'},
   {k:'paso', lbl:'Cambios de paso', color:'#5BA3D0', tip:'Radicados creados antes que le llegaron al avanzar de paso'},
 ];
+// En las gráficas van en una sola barra gris: el desglose está en la tabla y
+// al pasar el mouse (con tres colores más la gráfica quedaba muy cargada).
+const _EP_LLEGADAS_BARRA = [{lbl:'Llegadas al gestor', color:'#b6c2d2', soloTotal:true,
+  val:f=>_EP_LLEGADAS.reduce((s,x)=>s+(f[x.k]||0), 0)}];
+
 // ---- En qué terminó cada respuesta ----
 // Solo "Pasó a otro paso" le llega a otro gestor como cambio de paso.
 const _EP_RESULTADOS = [
@@ -12222,10 +12227,10 @@ function _epBarras(partes, pila, filas, eje){
   const total = ctx => ctx.chart.data.datasets.reduce((s,ds,i)=>s+(ds.stack===pila && ctx.chart.isDatasetVisible(i) ? ds.data[ctx.dataIndex]||0 : 0), 0);
   const ultima = ctx => ctx.chart.data.datasets.reduce((u,ds,i)=>ds.stack===pila && ctx.chart.isDatasetVisible(i) ? i : u, -1);
   return partes.map(function(x){
-    return Object.assign({label:x.lbl, data:filas.map(f=>f[x.k]||0), backgroundColor:x.color, stack:pila,
+    return Object.assign({label:x.lbl, data:filas.map(x.val || (f=>f[x.k]||0)), backgroundColor:x.color, stack:pila,
       datalabels:{display:_epDatalabels, font:font, labels:{
         valor:{color:x.txt||'#fff', anchor:'center', align:'center', display:function(ctx){
-          if(!_epDatalabels) return false;
+          if(!_epDatalabels || x.soloTotal) return false;
           // Se mide con la escala y no con la barra: al dibujar por primera
           // vez la barra todavía se está animando y mide 0.
           const v = ctx.dataset.data[ctx.dataIndex], ch = ctx.chart, esc = ch.scales[eje || 'x'];
@@ -12242,10 +12247,15 @@ function _epBarras(partes, pila, filas, eje){
   });
 }
 
-// Totales de las dos pilas al pasar el mouse.
-function _epPieBarras(its){
-  const t = p => its.filter(i=>i.dataset.stack===p).reduce((s,i)=>s+i.raw,0).toLocaleString('es-CO');
-  return ['Total respuestas: '+t('respuestas'), 'Total llegadas al gestor: '+t('llegadas')];
+// Al pasar el mouse: total de respuestas y de qué se componen las llegadas.
+function _epPieBarras(filas){
+  const n = v => v.toLocaleString('es-CO');
+  return its=>{
+    const f = its.length ? filas[its[0].dataIndex] : null;
+    if(!f) return '';
+    const partes = _EP_LLEGADAS.filter(x=>f[x.k]).map(x=>x.lbl+': '+n(f[x.k]));
+    return ['Total respuestas: '+n(_EP_RESULTADOS.reduce((s,x)=>s+(f[x.k]||0), 0))].concat(partes.length ? ['Llegadas — '+partes.join(' · ')] : []);
+  };
 }
 
 // ---- Chart: Productividad Diaria ----
@@ -12265,7 +12275,7 @@ function epRenderDiario(){
     type:'bar',
     data:{ labels:labels, datasets:[
       ..._epBarras(_EP_RESULTADOS, 'respuestas', _epDatosFecha, 'y'),
-      ..._epBarras(_EP_LLEGADAS, 'llegadas', _epDatosFecha, 'y'),
+      ..._epBarras(_EP_LLEGADAS_BARRA, 'llegadas', _epDatosFecha, 'y'),
       {label:'En Trámite al iniciar el día', data:tram, type:'line', yAxisID:'y1', borderColor:'#e67e22', backgroundColor:'rgba(230,126,34,0.1)', pointRadius:2, pointBackgroundColor:'#e67e22', borderWidth:2, fill:true, spanGaps:true, tension:0, datalabels:dlLine},
     ]},
     options:{
@@ -12276,7 +12286,7 @@ function epRenderDiario(){
         legend:_epLeyenda(),
         tooltip:{mode:'index', intersect:false, callbacks:{
           label:function(ctx){ return ctx.dataset.label+': '+(ctx.raw==null ? 'sin descarga' : Number(ctx.raw).toLocaleString('es-CO')); },
-          footer:_epPieBarras
+          footer:_epPieBarras(_epDatosFecha)
         }},
         datalabels:{display:false},
       },
@@ -12307,7 +12317,7 @@ function epRenderRanking(){
     type:'bar',
     data:{ labels:labels, datasets:[
       ..._epBarras(_EP_RESULTADOS, 'respuestas', datos, ''),
-      ..._epBarras(_EP_LLEGADAS, 'llegadas', datos, ''),
+      ..._epBarras(_EP_LLEGADAS_BARRA, 'llegadas', datos, ''),
     ]},
     options:{
       indexAxis:'y',
@@ -12315,7 +12325,7 @@ function epRenderRanking(){
       layout:{padding:{right:30}},
       plugins:{
         legend:_epLeyenda(),
-        tooltip:{mode:'index', intersect:false, callbacks:{footer:_epPieBarras}},
+        tooltip:{mode:'index', intersect:false, callbacks:{footer:_epPieBarras(datos)}},
         datalabels:{display:false},
       },
       scales:{
