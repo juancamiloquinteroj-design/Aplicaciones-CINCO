@@ -12232,6 +12232,7 @@ const _EP_RESULTADOS = [
   {k:'avanza', lbl:'Pasó a otro paso', color:'#0f9d75', tip:'El gestor lo respondió y el radicado quedó en otro paso'},
   {k:'finaliza', lbl:'Trámite finalizado', color:'#065f46', tip:'El gestor aprobó el último paso y el trámite terminó: el radicado ya no sale en la descarga diaria'},
   {k:'devuelto', lbl:'Devuelto al usuario', color:'#8fdcb8', txt:'#1a1a1a', colorNum:'#3f8f6b', tip:'El usuario debe corregir. Incluye los que ya volvió a cargar'},
+  {k:'dev_paso', lbl:'Devolución de paso', color:'#e6a09b', txt:'#1a1a1a', colorNum:'#b4605a', tip:'No cumplió y el gestor lo regresó a un paso anterior: le vuelve a llegar a quien tiene ese paso'},
   {k:'rechazo', lbl:'Rechazado', color:'#c0504d', tip:'La solicitud quedó rechazada'},
 ];
 // Barras apiladas con su valor adentro y el total en la punta (de lo visible).
@@ -12459,7 +12460,7 @@ function epRenderTabla(){
   const brd = '1px solid var(--border)';
   // Línea gruesa que separa los bloques: persona | respuestas | llegadas | estado.
   const gr = '2px solid #7b8ba3', G = ';border-left:'+gr;
-  const thSt = 'padding:6px 10px;font-size:11px;font-weight:700;color:var(--text);background:var(--bg3);white-space:nowrap;text-align:center;position:sticky;top:0;border:'+brd;
+  const thSt = 'padding:6px 7px;font-size:10.5px;line-height:1.25;font-weight:700;color:var(--text);background:var(--bg3);white-space:normal;text-align:center;position:sticky;top:0;border:'+brd;
   const sum = k => gs.reduce((s,g)=>s+g[k],0);
   const X = _EP_TXT[_epModo], elec = _epModo==='electricista';
   const cob = document.getElementById('ep-cobertura');
@@ -12469,12 +12470,13 @@ function epRenderTabla(){
     if(elec && si) cob.textContent = si.total_respuestas+' de '+tr+' respuestas no tienen electricista identificado: ese dato solo viene en la consulta mensual. Se completa al cargar la del mes en curso en "Consultas Aplicativo".';
   }
   const ft = _epTabla.fecha_tramite;
-  const td = (c,ex) => '<td style="padding:5px 9px;text-align:center;border:'+brd+';white-space:nowrap'+(ex||'')+'">'+c+'</td>';
+  const td = (c,ex) => '<td style="padding:5px 7px;text-align:center;border:'+brd+';white-space:nowrap'+(ex||'')+'">'+c+'</td>';
   const dias = v => v==null ? '—' : v.toLocaleString('es-CO');
-  const netoCol = n => n >= 0 ? '#16a34a' : '#dc2626';
+  const maxDias = (v,i,rad,ex) => v==null ? td('—', (ex||'')+G)
+    : '<td style="padding:5px 7px;text-align:center;border:'+brd+';font-weight:700;cursor:pointer'+(ex||'')+G+'" onclick="epVerDetalle('+i+',\'tramite\')" title="Radicado '+_icnEleEsc(rad)+'. Clic para ver la lista, del más antiguo al más reciente">'+dias(v)+'</td>';
   // Número con clic -> radicados que se están contando. i = -1: total.
   const num = (v,i,met,color,ex) => v
-    ? '<td style="padding:5px 9px;text-align:center;border:'+brd+';cursor:pointer'+(ex||'')+'" onclick="epVerDetalle('+i+',\''+met+'\')" title="Ver estos '+v+' radicados"><span style="font-weight:700;color:'+color+';text-decoration:underline dotted;text-underline-offset:3px">'+v.toLocaleString('es-CO')+'</span></td>'
+    ? '<td style="padding:5px 7px;text-align:center;border:'+brd+';cursor:pointer'+(ex||'')+'" onclick="epVerDetalle('+i+',\''+met+'\')" title="Ver estos '+v+' radicados"><span style="font-weight:700;color:'+color+';text-decoration:underline dotted;text-underline-offset:3px">'+v.toLocaleString('es-CO')+'</span></td>'
     : td('0', ';color:var(--text3)'+(ex||''));
 
   let html = '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-bottom:6px">';
@@ -12486,39 +12488,43 @@ function epRenderTabla(){
   html += '<th colspan="'+(_EP_RESULTADOS.length+1)+'" style="'+thSt+G+'" title="Veces que el gestor respondió un radicado, y en qué terminó cada respuesta">Respuestas</th>';
   html += '<th colspan="'+(_EP_LLEGADAS.length+1)+'" style="'+thSt+G+'" title="Veces que le llegó un radicado para revisar. Un mismo radicado puede llegar varias veces">Llegadas al gestor</th>';
   html += th2('En Trámite<br><span style="font-size:9px;font-weight:400">(al iniciar el día)</span>', ft ? 'Según la descarga de la mañana del '+_epFechaLbl(ft)+', antes del trabajo de ese día' : 'Ese día no hubo descarga', G);
-  html += elec ? th2('Gestores','Gestores distintos que le respondieron') : th2('Neto','Respuestas menos llegadas: positivo = redujo su carga');
-  html += th2('Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span>','Promedio de días hábiles entre la llegada del radicado y su respuesta');
+  if(elec) html += th2('Gestores','Gestores distintos que le respondieron');
+  html += '<th colspan="3" style="'+thSt+G+'" title="Días hábiles (lunes a viernes, sin festivos) que lleva esperando cada radicado En Trámite desde que le llegó al gestor">Antigüedad En Trámite <span style="font-size:9px;font-weight:400">(días hábiles)</span></th>';
+  html += th2('Días en responder<br><span style="font-size:9px;font-weight:400">(prom. hábiles)</span>','Promedio de días hábiles entre la llegada del radicado y su respuesta', G);
   if(!_epDia) html += th2('Resp./Día','',G)+th2('Llegadas/Día')+th2('Días con Resp.','Días con al menos una respuesta');
   const thP = (ps,g) => ps.map((x,i)=>'<th style="'+thSt+(g && !i ? G : '')+';font-weight:600" title="'+x.tip+'">'+x.lbl+'</th>').join(''), thT = g => '<th style="'+thSt+(g||'')+'">Total</th>';
-  html += '</tr><tr>'+thT(G)+thP(_EP_RESULTADOS)+thP(_EP_LLEGADAS,true)+thT();
+  html += '</tr><tr>'+thT(G)+thP(_EP_RESULTADOS)+thP(_EP_LLEGADAS,true)+thT()
+    +[['Días máx','El radicado que lleva más días. Clic en el número para ver la lista, del más antiguo al más reciente'],['Días mín','El radicado que lleva menos días'],['Días prom','Promedio de días de los que tiene En Trámite']].map((x,i)=>'<th style="'+thSt+(i ? '' : G)+';font-weight:600" title="'+x[1]+'">'+x[0]+'</th>').join('');
   html += '</tr></thead><tbody>';
   const TR = ';font-size:14px;background:rgba(6,214,160,.14)';   // total de respuestas: el dato principal
   gs.forEach(function(g, i){
-    const neto = g.total_respuestas - g.total_nuevos;
     html += '<tr onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">';
     html += td(i+1, ';color:var(--text3)');
-    html += '<td style="padding:5px 9px;font-weight:600;border:'+brd+';white-space:nowrap;text-align:left">'+_icnEleEsc(g.gestor)+'</td>';
+    html += '<td style="padding:5px 7px;font-weight:600;border:'+brd+';white-space:nowrap;text-align:left">'+_icnEleEsc(g.gestor)+'</td>';
     html += num(g.total_respuestas, i, 'respuestas', '#047857', TR+G);
     _EP_RESULTADOS.forEach(x=>{ html += num(g[x.k]||0, i, x.k, x.colorNum||x.color); });
     _EP_LLEGADAS.forEach((x,j)=>{ html += num(g[x.k]||0, i, x.k, x.color, j ? '' : G); });
     html += num(g.total_nuevos, i, 'nuevos', 'var(--text)');
     html += ft ? num(g.en_tramite, i, 'tramite', '#e67e22', G) : td('—',G);
-    html += elec ? td(g.n_gestores || '—') : td('<span style="font-weight:700;color:'+netoCol(neto)+'">'+(neto>0?'+':'')+neto+'</span>');
-    html += td(dias(g.dias_resp));
+    if(elec) html += td(g.n_gestores || '—');
+    html += maxDias(g.pend_max, i, g.pend_max_rad)+td(dias(g.pend_min))+td(dias(g.pend_prom));
+    html += td(dias(g.dias_resp), G);
     if(!_epDia) html += td(g.prom_resp,G)+td(g.prom_nuevos)+td(g.dias_activo);
     html += '</tr>';
   });
   const T = ';background:var(--bg3);font-weight:700';
-  const netoT = sum('total_respuestas') - sum('total_nuevos');
-  html += '<tr style="border-top:'+gr+'">'+td('',T)+'<td style="padding:5px 9px;border:'+brd+';white-space:nowrap;text-align:left'+T+'">Total ('+gs.filter(g=>!g.sin_identificar).length+' '+X.plural+')</td>';
+  const con = gs.filter(g=>g.pend_max!=null), mayor = con.reduce((m,g)=>!m || g.pend_max>m.pend_max ? g : m, null);
+  const nP = _EP_ANTIGUEDAD.reduce((s,x)=>s+sum(x.k), 0);
+  html += '<tr style="border-top:'+gr+'">'+td('',T)+'<td style="padding:5px 7px;border:'+brd+';white-space:nowrap;text-align:left'+T+'">Total ('+gs.filter(g=>!g.sin_identificar).length+' '+X.plural+')</td>';
   html += num(sum('total_respuestas'), -1, 'respuestas', '#047857', T+TR+G);
   _EP_RESULTADOS.forEach(x=>{ html += num(sum(x.k)||0, -1, x.k, x.colorNum||x.color, T); });
   _EP_LLEGADAS.forEach((x,j)=>{ html += num(sum(x.k)||0, -1, x.k, x.color, j ? T : T+G); });
   html += num(sum('total_nuevos'), -1, 'nuevos', 'var(--text)', T);
   html += ft ? num(sum('en_tramite'), -1, 'tramite', '#e67e22', T+G) : td('—',T+G);
-  html += elec ? td('—',T) : td('<span style="color:'+netoCol(netoT)+'">'+(netoT>0?'+':'')+netoT+'</span>',T);
+  if(elec) html += td('—',T);
+  html += maxDias(mayor ? mayor.pend_max : null, -1, mayor ? mayor.pend_max_rad : '', T)+td(dias(con.length ? Math.min(...con.map(g=>g.pend_min)) : null),T)+td(dias(nP ? Math.round(sum('pend_suma')/nP*10)/10 : null),T);
   const nT = sum('n_tiempos');
-  html += td(dias(nT ? Math.round(gs.reduce((s,g)=>s+(g.dias_resp||0)*g.n_tiempos,0)/nT*10)/10 : null),T);
+  html += td(dias(nT ? Math.round(gs.reduce((s,g)=>s+(g.dias_resp||0)*g.n_tiempos,0)/nT*10)/10 : null),T+G);
   if(!_epDia) html += td('—',T+G)+td('—',T)+td('—',T);
   html += '</tr></tbody></table></div>';
   el.innerHTML = html;
@@ -12541,12 +12547,13 @@ async function epExportarExcel(){
   const cols = [
     {header:'#', key:'n', width:5}, {header:_EP_TXT[_epModo].quien, key:'gestor', width:40},
     {header:'Total respuestas', key:'total_respuestas', width:16}, ..._EP_RESULTADOS.map(x=>({header:x.lbl, key:x.k, width:18})), ..._EP_LLEGADAS.map(x=>({header:x.lbl, key:x.k, width:18})), {header:'Total llegadas', key:'total_nuevos', width:14},
-    {header:'En Trámite al iniciar el día', key:'en_tramite', width:26}, (_epModo==='electricista' ? {header:'Gestores', key:'n_gestores', width:10} : {header:'Neto', key:'neto', width:10}),
+    {header:'En Trámite al iniciar el día', key:'en_tramite', width:26}, ...(_epModo==='electricista' ? [{header:'Gestores', key:'n_gestores', width:10}] : []),
+    {header:'Días máx En Trámite', key:'pend_max', width:20}, {header:'Radicado con más días', key:'pend_max_rad', width:24}, {header:'Días mín En Trámite', key:'pend_min', width:20}, {header:'Días prom En Trámite', key:'pend_prom', width:20},
     {header:'Días en responder (prom. hábiles)', key:'dias_resp', width:30},
     {header:'Resp./Día', key:'prom_resp', width:12}, {header:'Llegadas/Día', key:'prom_nuevos', width:12},
     {header:'Días con Resp.', key:'dias_activo', width:14},
   ];
-  const filas = gs.map((g,i)=>Object.assign({}, g, {n:i+1, neto:g.total_respuestas-g.total_nuevos, en_tramite:_epTabla.fecha_tramite ? g.en_tramite : null}));
+  const filas = gs.map((g,i)=>Object.assign({}, g, {n:i+1, en_tramite:_epTabla.fecha_tramite ? g.en_tramite : null}));
   await _epBajarExcel('Evaluación Personas', cols, filas, _EP_TXT[_epModo].archivo+'_'+_epTabla.desde+(_epDia?'':'_a_'+_epTabla.hasta)+'.xlsx');
 }
 
@@ -12562,7 +12569,7 @@ function _epColsDetalle(metrica){
   if(metrica==='respuestas' || _EP_RESULTADOS.some(x=>x.k===metrica)) return [['En qué terminó', f=>(_EP_RESULTADOS.find(x=>x.k===f.resultado)||{}).lbl||''], ['Fecha respuesta', hora], ['Radicado', f=>f.radicado],
     ['Días en responder', f=>f.dias==null ? '—' : f.dias], ['Le llegó', f=>(f.inicio||'').slice(0,16) || '—'], ...quien,
     ['Estado anterior', f=>f.estado_anterior],
-    ['Estado actual', f=>f.estado_actual+(f.resultado==='finaliza' ? ' (trámite finalizado)' : f.resultado==='avanza' ? ' (pasó a otro paso'+(f.gestor_siguiente ? ': '+f.gestor_siguiente : '')+')' : f.recargado ? ' (respondido y vuelto a cargar)' : '')],
+    ['Estado actual', f=>f.estado_actual+(f.resultado==='finaliza' ? ' (trámite finalizado)' : f.resultado==='avanza' || f.resultado==='dev_paso' ? (f.resultado==='avanza' ? ' (pasó a otro paso' : ' (devuelto de paso')+(f.gestor_siguiente ? ': '+f.gestor_siguiente : '')+')' : f.recargado ? ' (respondido y vuelto a cargar)' : '')],
     ['Paso', f=>f.paso+(f.paso_nuevo ? ' → '+f.paso_nuevo : '')]].concat(comunes);
   if(metrica==='nuevos' || _EP_LLEGADAS.some(x=>x.k===metrica)) return [['Por qué llegó', f=>({nueva:'Solicitud nueva', recargue:'Recargue', paso:'Cambio de paso'})[f.llegada]||''], ['Fecha de llegada', f=>f.estimada ? f.fecha+' (aprox.)' : f.fecha_hora.slice(0,16)], ['Radicado', f=>f.radicado], ...quien,
     ['Fecha tomada de', f=>f.origen], ['Estado', f=>f.estado_actual], ['Paso', f=>f.paso],
