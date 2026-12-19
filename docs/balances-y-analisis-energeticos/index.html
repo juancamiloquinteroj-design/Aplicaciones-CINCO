@@ -12432,20 +12432,25 @@ function epRenderCuenta(){
   if(c.resp_antes) notas.push('De las '+n(resp)+' respuestas, '+n(c.resp_antes)+(c.resp_antes===1?' fue':' fueron')+' antes de las '+c.hora+': ya no estaban en los '+n(c.inicio)+' y no se restan otra vez.');
   if(madrugada) notas.push('Madrugada siguiente: '+(madrugada>0?'+':'−')+n(Math.abs(madrugada))+' por movimientos antes de la descarga de las '+c.hora_sig+'.');
   if(despues) notas.push('Después de la descarga de cierre ('+c.hora_sig+') hubo '+n(c.resp_despues)+' respuestas y '+n(c.lleg_despues)+' llegadas.');
-  const ot = [];
-  if(c.ya_tenia) ot.push(n(c.ya_tenia)+' de las llegadas son recargues de radicados que ya tenía');
-  if(c.ajenos) ot.push(n(c.ajenos)+' de las respuestas fueron a radicados que estaban a nombre de otro gestor');
-  if(c.respondio_otro) ot.push(n(c.respondio_otro)+' los respondió otro gestor');
-  if(c.a_otro) ot.push(n(c.a_otro)+' pasaron a otro gestor');
-  if(c.de_otro) ot.push(n(c.de_otro)+' le pasaron de otro gestor');
-  if(c.no_vienen) ot.push(n(c.no_vienen)+' ya no vienen en la descarga siguiente');
-  const nomOtros = c.ya_tenia===-c.otros ? 'Recargues que ya tenía' : _epFiltros.gestor ? 'Cambios entre gestores' : 'Otros ajustes';
-  if(c.otros) notas.push(nomOtros+': '+(ot.join(' · ') || 'movimientos entre las dos descargas que el archivo no alcanza a detallar')+'.');
+  // Cada causa con su nombre; la explicación sale al pasar el mouse.
+  const aj = (c.ajustes || (c.otros ? [{k:'resto', n:c.otros}] : [])).map(function(x){
+    const v = n(Math.abs(x.n)), mas = x.n > 0;
+    return Object.assign({n:x.n}, {
+      ya_tenia:{t:'Recargues que ya tenía', d:v+' llegadas son recargues de radicados que ya estaban en los '+n(c.inicio)+': no suman otra vez.'},
+      sin_gestor:mas ? {t:'Les asignaron gestor', d:v+' estaban sin gestor y aparecieron asignados en la descarga siguiente.'}
+        : {t:'Quedaron sin gestor', d:v+' siguen en trámite, pero la descarga siguiente ya no trae a quién están asignados.'},
+      resp_extra:{t:'Respondidos que no estaban pendientes', d:v+' respuestas a radicados que no estaban en los '+n(c.inicio)+' (los tenía el usuario) o que se respondieron dos veces el mismo día.'},
+      cambio:_epFiltros.gestor ? {t:'Cambios entre gestores', d:'Radicados que pasaron de un gestor a otro, o que respondió una persona distinta a la que los tenía asignados.'}
+        : {t:'Entraron o salieron del filtro', d:'Radicados que siguen en trámite, pero cambiaron de paso, zona o persona y entraron o salieron de lo que está filtrado.'},
+      resto:{t:'Sin detalle en el archivo', d:v+' movimientos entre las dos descargas que el archivo no alcanza a mostrar.'},
+    }[x.k]);
+  });
+  aj.forEach(x=>notas.push(x.t+': '+x.d));
   el.innerHTML = marco('<div title="'+_icnEleEsc(notas.join('\n'))+'" style="display:flex;align-items:flex-start;justify-content:center;gap:6px 10px;flex-wrap:wrap">'
     +caja(n(c.inicio),'Inició con','#e67e22')+signo('−')+caja(n(resp),'Respondió','#047857')
     +signo('+')+caja(n(lleg),'Le llegaron','#64748b')
     +(porHora.length>1 ? ajuste(porHora.reduce((s,x)=>s+x[0], 0),'Ajuste por hora de descarga') : porHora.map(x=>ajuste(x[0],x[1])).join(''))
-    +ajuste(c.otros, nomOtros)
+    +aj.map(x=>ajuste(x.n, x.t)).join('')
     +signo('=')+caja(n(c.fin),'Al día siguiente','#e67e22')+'</div>');
 }
 
