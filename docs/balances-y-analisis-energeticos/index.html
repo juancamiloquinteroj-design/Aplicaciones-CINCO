@@ -2258,7 +2258,10 @@ html,body{overflow-x:hidden;margin:0}
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
         <div class="card-title" id="ep-titulo" style="margin:0">Evaluación de Personas — Productividad Diaria</div>
-        <button type="button" class="icn-chip hidden" id="ep-btn-hist" onclick="icnEleHistorico(true)">Histórico por meses</button>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="icn-chip" id="ep-btn-correo" onclick="epcAbrir()" title="Arma el correo de seguimiento diario por zona, con gráficas y tablas">✉ Correo diario</button>
+          <button type="button" class="icn-chip hidden" id="ep-btn-hist" onclick="icnEleHistorico(true)">Histórico por meses</button>
+        </div>
       </div>
       <div id="ep-cobertura" class="hidden" style="font-size:11px;color:#92400e;background:#fef3c7;border-radius:6px;padding:6px 10px;margin-bottom:10px"></div>
 
@@ -11972,6 +11975,7 @@ function epIniciar(modo){
   document.getElementById('ep-titulo').textContent = x.titulo;
   document.getElementById('ep-tabla-tit').textContent = x.tabla;
   document.getElementById('ep-btn-hist').classList.toggle('hidden', !elec);
+  document.getElementById('ep-btn-correo').classList.toggle('hidden', elec);
   document.getElementById('ep-sel-wrap-electricista').classList.toggle('hidden', !elec);
   if(!elec) document.getElementById('ep-cobertura').classList.add('hidden');
   if(!_epIniciado){ _epIniciado = true; epCargarFechasDisponibles().then(()=>{ _epDia = _epHastaDefecto; epSetRango('30d'); }); }
@@ -12279,7 +12283,10 @@ function epRenderDiario(){
   if(_chEpDiario){ _chEpDiario.destroy(); _chEpDiario=null; }
   const stray = Chart.getChart(canvas); if(stray) stray.destroy();
   if(!_epDatosFecha.length){ canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height); return; }
-
+  _chEpDiario = new Chart(canvas, _epCfgDiario(_epDatosFecha, true));
+}
+// Configuración de Productividad Diaria (la usa también el correo diario).
+function _epCfgDiario(_epDatosFecha, interactiva){
   const labels = _epDatosFecha.map(r=>r.fecha);
   const tram = _epDatosFecha.map(r=>r.en_tramite==null ? null : r.en_tramite);
   const _dl = _epDatalabels;
@@ -12290,7 +12297,7 @@ function epRenderDiario(){
   const maxTram = tope(Math.max(0, ...tram.filter(v=>v!=null)), 1.08);
   const dlLine = {display:_dl, formatter:function(v){return v>0?v:'';}, color:'#e67e22', font:{weight:'bold',size:9}, anchor:'end', align:'top'};
 
-  _chEpDiario = new Chart(canvas, {
+  return {
     type:'bar',
     data:{ labels:labels, datasets:[
       ..._epBarras(_EP_RESULTADOS, 'respuestas', _epDatosFecha, 'y'),
@@ -12299,7 +12306,7 @@ function epRenderDiario(){
     ]},
     options:{
       responsive:true, maintainAspectRatio:false,
-      onClick:(ev, els)=>{ if(els.length) epSetDia(_epDatosFecha[els[0].index].fecha); },
+      onClick:(ev, els)=>{ if(interactiva && els.length) epSetDia(_epDatosFecha[els[0].index].fecha); },
       layout:{padding:{top:20}},
       plugins:{
         legend:_epLeyenda(),
@@ -12315,7 +12322,233 @@ function epRenderDiario(){
         y1:{position:'right', min:0, max:maxTram, ticks:{font:{size:10}, color:'#e67e22', includeBounds:false, precision:0}, title:{display:true, text:'En Trámite al iniciar el día', font:{size:10}, color:'#e67e22'}, grid:{drawOnChartArea:false}},
       }
     }
+  };
+}
+
+// ---- Correo diario de seguimiento por zona ----
+// Arma el correo que el usuario manda cada día (misma estructura que su
+// plantilla): por zona, En Trámite al cierre del día, respuestas por
+// resultado, llegadas, la gráfica de Productividad Diaria de la zona, y al
+// final los gestores con más En Trámite y los radicados en visita técnica.
+// Siempre con TODOS los tipos, sin los filtros de la pantalla.
+const _EPC_ORDEN = ['norte','sur','centro','occidente'];
+const _EPC_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const _EPC_FRASES = [
+  ['avanza',   n=>n+(n===1 ? ' fue aprobada' : ' fueron aprobadas')+' hacia otro paso'],
+  ['finaliza', n=>n+(n===1 ? ' fue' : ' fueron')+' trámite finalizado'],
+  ['devuelto', n=>n+(n===1 ? ' fue devuelta' : ' fueron devueltas')+' al usuario'],
+  ['dev_paso', n=>n+(n===1 ? ' realizó' : ' realizaron')+' devolución de paso'],
+  ['rechazo',  n=>n+(n===1 ? ' fue rechazada' : ' fueron rechazadas')],
+];
+let _epcImgs = [];
+function _epcMas(f, d){ const x = new Date(f+'T12:00:00'); x.setDate(x.getDate()+d); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); }
+function _epcCorta(f){ return f.slice(8,10)+'/'+f.slice(5,7)+'/'+f.slice(0,4); }
+function _epcLarga(f){ return (+f.slice(8,10))+' de '+_EPC_MESES[+f.slice(5,7)-1]+' '+f.slice(0,4); }
+function _epcN(v){ return Number(v||0).toLocaleString('es-CO'); }
+function _epcEsc(t){ return String(t==null ? '' : t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function _epcY(lista){ return lista.length<2 ? lista.join('') : lista.slice(0,-1).join(', ')+' y '+lista[lista.length-1]; }
+function _epcRango(z){ const t = z.toLowerCase(), i = _EPC_ORDEN.findIndex(k=>t.includes(k)); return i<0 ? 99 : i; }
+function _epcZona(z){ return (/^zona\b/i.test(z) ? z : 'Zona '+z).toUpperCase(); }
+
+function epcAbrir(){
+  if(!_epFechas.length){ alert('Todavía no hay descargas cargadas.'); return; }
+  let ov = document.getElementById('epc-overlay');
+  if(!ov){
+    ov = document.createElement('div');
+    ov.id = 'epc-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px;overflow:auto';
+    ov.innerHTML = `
+      <div style="background:var(--bg,#fff);color:var(--text,#111);border-radius:12px;width:min(980px,100%);box-shadow:0 20px 50px rgba(0,0,0,.3);display:flex;flex-direction:column;max-height:calc(100vh - 48px)">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--border,#ddd)">
+          <div style="font-weight:700;font-size:14px;flex:1">✉ Correo de seguimiento diario</div>
+          <label style="font-size:12px;color:var(--text3,#666)">Día a reportar
+            <input type="date" id="epc-dia" class="form-select" style="font-size:12px;margin-left:4px" onchange="epcGenerar()">
+          </label>
+          <button type="button" class="icn-chip active" onclick="epcCopiar()" title="Copia el correo con gráficas y tablas para pegarlo en Outlook">Copiar correo</button>
+          <button type="button" class="icn-chip" onclick="document.getElementById('epc-overlay').remove()">Cerrar</button>
+        </div>
+        <div id="epc-estado" style="font-size:12px;color:var(--text3,#666);padding:6px 16px"></div>
+        <div id="epc-graf" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 16px 8px;font-size:12px"></div>
+        <div style="overflow:auto;padding:0 16px 16px">
+          <div id="epc-cuerpo" contenteditable="true" spellcheck="false" style="background:#fff;color:#111;border:1px solid var(--border,#ddd);border-radius:8px;padding:18px 22px;outline:none"></div>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e=>{ if(e.target===ov) ov.remove(); });
+  }
+  const inp = document.getElementById('epc-dia');
+  const snaps = _epFechas.map(x=>x.fecha);
+  inp.min = snaps[snaps.length-1]; inp.max = snaps[0];
+  inp.value = _epHastaDefecto || snaps[0];
+  epcGenerar();
+}
+
+// Datos de una zona: la gráfica (unos días antes y después del día, para que
+// se vean también los fines de semana trabajados) y la foto de En Trámite al
+// cierre del día (= descarga de la mañana siguiente).
+async function _epcDatos(dia){
+  const snaps = _epFechas.map(x=>x.fecha), primero = snaps[snaps.length-1];
+  const sig = _epcMas(dia, 1);
+  const tFecha = snaps.includes(sig) ? sig : dia;
+  const atras = _epcMas(dia, -7);
+  const gDesde = atras < primero ? primero : atras;
+  let gHasta = _epHastaDefecto && _epHastaDefecto > dia ? _epHastaDefecto : dia;
+  if(gHasta > _epcMas(dia, 4)) gHasta = _epcMas(dia, 4);
+  const qs = o=>{ const q = new URLSearchParams(); Object.entries(o).forEach(([k,v])=>{ if(v) q.set(k, v); }); return q; };
+  const base = await _epGet('eval-personas', qs({desde:dia, hasta:tFecha}));
+  const zonas = (base.filtros?.zonas || []).slice().sort((a,b)=>_epcRango(a)-_epcRango(b) || a.localeCompare(b));
+  const pasosVT = (base.filtros?.pasos || []).filter(p=>/visita/i.test(p));
+  const porZona = await Promise.all(zonas.map(async z=>{
+    const [g, t, ...vts] = await Promise.all([
+      _epGet('eval-personas', qs({zona:z, desde:gDesde, hasta:gHasta})),
+      _epGet('eval-personas', qs({zona:z, desde:dia, hasta:tFecha})),
+      ...pasosVT.map(p=>_epGet('eval-personas', qs({zona:z, paso:p, desde:dia, hasta:tFecha}))),
+    ]);
+    const fila = (g.por_fecha || []).find(f=>f.fecha===dia) || {};
+    const tram = (t.por_fecha || []).find(f=>f.fecha===tFecha)?.en_tramite;
+    const vtGestor = {};
+    let vt = 0;
+    vts.forEach(v=>{
+      vt += (v.por_fecha || []).find(f=>f.fecha===tFecha)?.en_tramite || 0;
+      (v.por_gestor || []).forEach(x=>{ vtGestor[x.gestor] = (vtGestor[x.gestor] || 0) + (x.en_tramite || 0); });
+    });
+    const gestores = (t.por_gestor || []).filter(x=>x.en_tramite > 0)
+      .sort((a,b)=>b.en_tramite-a.en_tramite).map(x=>({gestor:x.gestor, n:x.en_tramite, vt:vtGestor[x.gestor] || 0}));
+    // Fin de semana trabajado justo después del día reportado.
+    // (unas pocas respuestas sueltas, p. ej. semiautomáticas, no cuentan como haber trabajado).
+    let finde = [], nFinde = 0;
+    for(let d = _epcMas(dia, 1); d <= gHasta; d = _epcMas(d, 1)){
+      const dow = new Date(d+'T12:00:00').getDay();
+      if(dow !== 0 && dow !== 6) break;
+      const n = (g.por_fecha || []).find(f=>f.fecha===d)?.respuestas || 0;
+      if(n > 0){ finde.push(d); nFinde += n; }
+    }
+    if(nFinde < 10) finde = [];
+    // El texto usa el En Trámite al iniciar el día (el punto naranja de la gráfica).
+    const tramIni = fila.en_tramite;
+    return {zona:z, fila, tram: tram==null ? null : tram, tramIni: tramIni==null ? tram : tramIni, vt, gestores, finde, porFecha:g.por_fecha || []};
+  }));
+  return {dia, tFecha, porZona, hayVT: pasosVT.length > 0};
+}
+
+// Gráfica de la zona como imagen (fondo blanco, tamaño fijo para el correo).
+function _epcGrafica(z){
+  const c = document.createElement('canvas');
+  c.width = 1000; c.height = 440;
+  const cfg = _epCfgDiario(z.porFecha, false);
+  const o = cfg.options;
+  o.responsive = false; o.animation = false; o.devicePixelRatio = 1;
+  o.plugins.fondoExcel = false; o.plugins.temaChartAuto = false; o.plugins.ejeYControl = false;
+  o.plugins.title = {display:true, text:'Productividad Diaria — '+z.zona, color:'#111', font:{size:15, weight:'bold'}, padding:{bottom:6}};
+  const gen = o.plugins.legend.labels.generateLabels;
+  o.plugins.legend.labels.generateLabels = ch=>gen(ch).map(l=>Object.assign(l, {fontColor:'#333'}));
+  o.plugins.legend.labels.color = '#333';
+  ['x','y'].forEach(k=>{ o.scales[k].ticks.color = '#333'; o.scales[k].grid = {color:'rgba(0,0,0,.07)'}; });
+  o.scales.y.title.color = '#333';
+  cfg.plugins = [{id:'epcFondo', beforeDraw(ch){ const x = ch.ctx; x.save(); x.fillStyle = '#fff'; x.fillRect(0, 0, ch.width, ch.height); x.restore(); }}];
+  const ch = new Chart(c, cfg);
+  const url = ch.toBase64Image('image/png');
+  ch.destroy();
+  return url;
+}
+
+function _epcHtml(D){
+  const P = 'margin:0 0 10px 0';
+  const td = 'border:1px solid #bfbfbf;padding:4px 8px;text-align:left';
+  const th = td+';background:#f2f2f2;font-weight:bold;text-align:left';
+  const num = td+';text-align:right';
+  const cierre = D.tFecha !== D.dia ? 'al cierre del '+_epcCorta(D.dia) : 'al iniciar el '+_epcCorta(D.dia);
+  let h = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">`;
+  h += `<p style="${P}">Buenos días,</p>`;
+  h += `<p style="${P}">El presente correo tiene como finalidad realizar el seguimiento diario a la revisión de los radicados asignados a cada uno de los gestores de zona de acuerdo con su solicitud, así como identificar y reportar aquellos que deben ser reasignados a otros responsables, debido a que no corresponden al alcance del proceso de Revisión de Cuentas Nuevas. Si se requiere conocer un detalle consolidado favor hacérmelo saber.</p>`;
+  h += `<p style="${P}"><b>RESULTADOS REVISIONES DIARIAS ${_epcLarga(D.dia).toUpperCase()}.</b></p>`;
+  h += `<p style="${P}">A continuación, se presenta las solicitudes revisadas y pendientes por revisar de todos los tipos.</p>`;
+  D.porZona.forEach((z, i)=>{
+    const f = z.fila, resp = f.respuestas || 0;
+    const partes = _EPC_FRASES.map(([k, fr])=>[f[k] || 0, fr]).filter(([n])=>n > 0).sort((a,b)=>b[0]-a[0]).map(([n, fr])=>fr(n));
+    h += `<p style="margin:16px 0 6px 0"><b>${_epcEsc(_epcZona(z.zona))} GENERAL:</b></p>`;
+    h += `<p style="${P}">Para el día ${_epcCorta(D.dia)} había en total ${z.tramIni==null ? '—' : _epcN(z.tramIni)} radicados en responder y solo se realizó respuesta de ${_epcN(resp)} radicados. (Se aclara que ahí están todas las respuestas de los gestores, semiautomáticas)</p>`;
+    h += `<p style="${P}">` + (resp ? `De ${_epcN(resp)} respuestas, ${_epcY(partes)}.` : 'No se registraron respuestas.') +
+         ` Ese mismo día llegaron para revisión ${_epcN(f.nuevos)} radicados.</p>`;
+    if(z.finde.length){
+      const dias = z.finde.map(d=>+d.slice(8,10)), mes = _EPC_MESES[+z.finde[z.finde.length-1].slice(5,7)-1];
+      h += `<p style="${P}">Se informa que la ${_epcEsc(_epcZona(z.zona))} laboró el fin de semana, por lo cual se evidencian respuestas para ${dias.length>1 ? 'los días '+_epcY(dias.map(String)) : 'el día '+dias[0]} de ${mes}.</p>`;
+    }
+    h += `<p style="${P}"><img src="${_epcImgs[i]}" width="760" style="width:760px;max-width:100%;height:auto;border:1px solid #e5e7eb" alt="Productividad Diaria ${_epcEsc(z.zona)}"></p>`;
   });
+
+  // Gestores con más En Trámite (los 3 primeros de cada zona).
+  h += `<p style="margin:18px 0 6px 0"><b>GESTORES CON MÁS RADICADOS EN TRÁMITE</b> (corte ${cierre})</p>`;
+  h += `<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt;margin-bottom:12px"><tr><th style="${th}">Zona</th><th style="${th}">Gestor</th><th style="${th};text-align:right">En trámite</th>${D.hayVT ? `<th style="${th};text-align:right">De ellos en visita técnica</th>` : ''}</tr>`;
+  D.porZona.forEach(z=>z.gestores.slice(0, 3).forEach(g=>{
+    h += `<tr><td style="${td}">${_epcEsc(z.zona)}</td><td style="${td}">${_epcEsc(g.gestor)}</td><td style="${num}">${_epcN(g.n)}</td>${D.hayVT ? `<td style="${num}">${_epcN(g.vt)}</td>` : ''}</tr>`;
+  }));
+  h += `</table>`;
+
+  if(D.hayVT){
+    let tv = 0, tt = 0;
+    h += `<p style="margin:18px 0 6px 0"><b>RADICADOS EN VISITA TÉCNICA POR ZONA</b> (corte ${cierre})</p>`;
+    h += `<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt;margin-bottom:12px"><tr><th style="${th}">Zona</th><th style="${th};text-align:right">En visita técnica</th><th style="${th};text-align:right">Total en trámite</th><th style="${th};text-align:right">% en visita técnica</th></tr>`;
+    D.porZona.forEach(z=>{
+      tv += z.vt; tt += z.tram || 0;
+      h += `<tr><td style="${td}">${_epcEsc(z.zona)}</td><td style="${num}">${_epcN(z.vt)}</td><td style="${num}">${z.tram==null ? '—' : _epcN(z.tram)}</td><td style="${num}">${z.tram ? Math.round(z.vt*100/z.tram)+' %' : '—'}</td></tr>`;
+    });
+    h += `<tr><td style="${td};font-weight:bold">Total</td><td style="${num};font-weight:bold">${_epcN(tv)}</td><td style="${num};font-weight:bold">${_epcN(tt)}</td><td style="${num};font-weight:bold">${tt ? Math.round(tv*100/tt)+' %' : '—'}</td></tr></table>`;
+  }
+  h += `<p style="${P}">Cordialmente,</p></div>`;
+  return h;
+}
+
+async function epcGenerar(){
+  const dia = document.getElementById('epc-dia')?.value;
+  const est = document.getElementById('epc-estado'), cuerpo = document.getElementById('epc-cuerpo'), graf = document.getElementById('epc-graf');
+  if(!dia || !cuerpo) return;
+  const seq = (epcGenerar._seq = (epcGenerar._seq || 0) + 1);
+  est.textContent = 'Armando el correo…'; cuerpo.style.opacity = .4;
+  try{
+    const D = await _epcDatos(dia);
+    if(seq !== epcGenerar._seq) return;
+    _epcImgs = D.porZona.map(_epcGrafica);
+    cuerpo.innerHTML = _epcHtml(D);
+    graf.innerHTML = '<span style="color:var(--text3,#666)">Gráficas sueltas:</span>' + D.porZona.map((z, i)=>
+      `<button type="button" class="icn-chip" onclick="epcCopiarImg(${i})" title="Copiar la gráfica para pegarla aparte">📋 ${_epcEsc(z.zona)}</button>`).join('');
+    const sinCierre = D.tFecha === D.dia;
+    est.textContent = (sinCierre ? 'Aún no hay descarga del día siguiente: En Trámite es el de la mañana del '+_epcCorta(dia)+'. ' : '') +
+      'Puedes corregir el texto aquí mismo antes de copiarlo. "Copiar correo" lo deja listo para pegar en Outlook.';
+  }catch(e){
+    if(seq !== epcGenerar._seq) return;
+    est.textContent = 'Error: '+e.message; console.error('epcGenerar', e);
+  }
+  cuerpo.style.opacity = 1;
+}
+
+async function epcCopiar(){
+  const cuerpo = document.getElementById('epc-cuerpo'), est = document.getElementById('epc-estado');
+  if(!cuerpo || !cuerpo.innerHTML) return;
+  try{
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([cuerpo.innerHTML], {type:'text/html'}),
+      'text/plain': new Blob([cuerpo.innerText], {type:'text/plain'}),
+    })]);
+    est.textContent = 'Correo copiado. Pégalo en Outlook con Ctrl+V.';
+  }catch(e){
+    // Sin permiso de portapapeles: se selecciona para copiar con Ctrl+C.
+    const r = document.createRange(); r.selectNodeContents(cuerpo);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    est.textContent = 'Quedó seleccionado: presiona Ctrl+C para copiarlo.';
+  }
+}
+
+async function epcCopiarImg(i){
+  const est = document.getElementById('epc-estado');
+  try{
+    const blob = await (await fetch(_epcImgs[i])).blob();
+    await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+    est.textContent = 'Gráfica copiada.';
+  }catch(e){
+    const a = document.createElement('a'); a.href = _epcImgs[i]; a.download = 'productividad_diaria_'+(i+1)+'.png'; a.click();
+    est.textContent = 'No se pudo copiar: se descargó la imagen.';
+  }
 }
 
 // ---- Chart: Pendientes por antigüedad (en Electricistas sigue el ranking) ----
