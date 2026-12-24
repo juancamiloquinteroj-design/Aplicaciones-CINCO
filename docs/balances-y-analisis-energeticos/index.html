@@ -1846,6 +1846,7 @@ html,body{overflow-x:hidden;margin:0}
   <button class="sidebar-link" id="icn-nav-parametrizacion" onclick="icnIrAVista('parametrizacion')">⚙ Parametrización</button>
   <button class="sidebar-link" id="icn-nav-diario" onclick="icnIrAVista('diario')">📋 Daily Cantidades</button>
   <button class="sidebar-link" id="icn-nav-eval-personas" onclick="icnIrAVista('eval-personas')">👤 Evaluación Personas</button>
+  <button class="sidebar-link" id="icn-nav-vencimientos" onclick="icnIrAVista('vencimientos')">⏰ Vencimientos</button>
 </aside>
 
 <div class="page">
@@ -2252,6 +2253,26 @@ html,body{overflow-x:hidden;margin:0}
     </div>
   </div>
   <!-- fin daily cantidades -->
+
+  <!-- ===== VENCIMIENTOS ===== -->
+  <div id="icn-mod-vencimientos" class="hidden">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+        <div class="card-title" style="margin:0">Radicados vencidos y por vencer</div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text3)">
+          <label for="vn-proximos">Por vencer: les quedan</label>
+          <select id="vn-proximos" onchange="vnCargar()" style="font-size:12px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text)">
+            <option value="0">0 días (vencen hoy)</option><option value="1">1 día o menos</option><option value="2" selected>2 días o menos</option><option value="3">3 días o menos</option><option value="5">5 días o menos</option>
+          </select>
+          <button type="button" class="icn-chip" onclick="vnExportarExcel()">↓ Excel</button>
+        </div>
+      </div>
+      <div id="vn-nota" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.45"></div>
+      <div id="vn-resumen" style="margin-bottom:16px"></div>
+      <div id="vn-filtros" style="display:flex;gap:10px 14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px"></div>
+      <div id="vn-lista"></div>
+    </div>
+  </div>
 
   <!-- ===== EVALUACIÓN DE PERSONAS ===== -->
   <div id="icn-mod-eval-personas" class="hidden">
@@ -11143,6 +11164,7 @@ function icnIrAVista(vista){
   document.getElementById('icn-mod-informe')?.classList.toggle('hidden', vista!=='informe');
   document.getElementById('icn-mod-electricistas')?.classList.toggle('hidden', !(vista==='electricistas' && _icnEleHist));
   document.getElementById('icn-mod-diario')?.classList.toggle('hidden', vista!=='diario');
+  document.getElementById('icn-mod-vencimientos')?.classList.toggle('hidden', vista!=='vencimientos');
   document.getElementById('icn-mod-eval-personas')?.classList.toggle('hidden', !(vista==='eval-personas' || (vista==='electricistas' && !_icnEleHist)));
   if(vista === 'electricistas'){
     if(!_icnEleHist) epIniciar('electricista');
@@ -11153,7 +11175,154 @@ function icnIrAVista(vista){
   if(vista === 'informe') icnInfIniciar();
   if(vista === 'diario') dcIniciar();
   if(vista === 'eval-personas') epIniciar('gestor');
+  if(vista === 'vencimientos') vnIniciar();
 }
+
+// ===== VENCIMIENTOS: radicados vencidos y por vencer =====
+// Backend: GET /api/cantidades-diario/vencimientos. Días hábiles desde que el
+// radicado llegó al paso actual (igual que Evaluación de Personas) contra la meta
+// de Parametrización: la del paso si está configurada; si no, la del tipo.
+const _VN_CORTO = {abt:'Acometidas BT', lbt:'Legalización BT', pme:'Parametrización', prt:'Proyectos MT',
+  agpe:'AGPE', tri:'Trifásica BT', cin:'5+ Acometidas', pro:'Provisional'};
+const _VN_MAX = 500;   // filas que se pintan; el Excel lleva todas
+let _vnData = null, _vnSeq = 0;
+const _vnF = {estado:'', tipo:'', zona:'', gestor:'', q:''};
+
+function vnIniciar(){ if(!_vnData) vnCargar(); else vnRender(); }
+
+async function vnCargar(){
+  const seq = ++_vnSeq, n = document.getElementById('vn-proximos')?.value || '2';
+  const st = document.getElementById('vn-lista');
+  if(st) st.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3)">Cargando…</div>';
+  try{
+    const d = await apiGet('/api/cantidades-diario/vencimientos?proximos='+encodeURIComponent(n), ICN_TIMEOUT_MS);
+    if(seq !== _vnSeq) return;
+    _vnData = d; vnRender();
+  }catch(e){
+    if(seq !== _vnSeq) return;
+    console.error('vnCargar', e);
+    if(st) st.innerHTML = '<div style="text-align:center;padding:20px;color:#b91c1c">No se pudieron cargar los vencimientos: '+_icnEleEsc(e.message||e)+'</div>';
+  }
+}
+
+function _vnEstadoTxt(r){
+  if(r.restan < 0){ const n = -r.restan; return 'Vencido hace '+n.toLocaleString('es-CO')+(n===1 ? ' día' : ' días'); }
+  if(r.restan === 0) return 'Vence hoy';
+  return r.restan===1 ? 'Falta 1 día' : 'Faltan '+r.restan+' días';
+}
+const _vnColor = r => r.estado==='vencido' ? '#b91c1c' : '#b45309';
+
+function _vnFiltradas(ignorar){
+  const q = _vnF.q.trim().toLowerCase();
+  return (_vnData?.radicados || []).filter(r =>
+    (ignorar==='estado' || !_vnF.estado || r.estado===_vnF.estado) &&
+    (ignorar==='tipo'   || !_vnF.tipo   || r.slug===_vnF.tipo) &&
+    (ignorar==='zona'   || !_vnF.zona   || r.zona===_vnF.zona) &&
+    (ignorar==='gestor' || !_vnF.gestor || r.gestor===_vnF.gestor) &&
+    (!q || (r.radicado+' '+r.municipio+' '+r.paso).toLowerCase().includes(q)));
+}
+
+function vnFiltro(k, v){ _vnF[k] = v; vnRender(); }
+function vnVerTipo(slug, estado){ _vnF.tipo = slug; _vnF.estado = estado; _vnF.zona = ''; _vnF.gestor = ''; vnRender();
+  document.getElementById('vn-lista')?.scrollIntoView({behavior:'smooth', block:'start'}); }
+
+function vnRender(){
+  const d = _vnData; if(!d) return;
+  const brd = '1px solid var(--border)';
+  const th = (t,al,tip) => '<th style="padding:6px 8px;font-size:10.5px;font-weight:700;color:var(--text);background:var(--bg3);border:'+brd+';text-align:'+(al||'center')+';white-space:nowrap"'+(tip ? ' title="'+tip+'"' : '')+'>'+t+'</th>';
+  const td = (c,ex) => '<td style="padding:5px 8px;border:'+brd+';text-align:center;white-space:nowrap'+(ex||'')+'">'+c+'</td>';
+  const nf = v => Number(v||0).toLocaleString('es-CO');
+  const clic = (v,slug,est,color) => v
+    ? '<td style="padding:5px 8px;border:'+brd+';text-align:center;cursor:pointer" onclick="vnVerTipo(\''+slug+'\',\''+est+'\')" title="Ver estos '+v+' radicados"><span style="font-weight:700;color:'+color+';text-decoration:underline dotted;text-underline-offset:3px">'+nf(v)+'</span></td>'
+    : td('0', ';color:var(--text3)');
+
+  // Nota del corte
+  const nota = document.getElementById('vn-nota');
+  if(nota) nota.innerHTML = d.fecha_snap
+    ? 'Corte: descarga del <b>'+_epFechaLbl(d.fecha_snap)+'</b> (foto de la mañana). Se cuentan días hábiles (lunes a viernes, sin festivos) desde que el radicado llegó al paso en que está, contra la meta de Parametrización: la del paso si está configurada; si no, la del tipo.'
+      + (d.sin_meta ? ' '+nf(d.sin_meta)+' radicados de tipos sin meta (p. ej. Gestión Electrohuila) no se incluyen.' : '')
+    : 'Todavía no hay descargas de la consulta diaria.';
+
+  // Resumen por tipo
+  const T = d.tipos || [], tot = k => T.reduce((s,t)=>s+t[k],0);
+  let h = '<div style="display:inline-block;overflow-x:auto;max-width:100%"><table style="border-collapse:collapse;font-size:11.5px"><thead><tr>'
+    + th('Tipo de solicitud','left') + th('Meta del tipo<br><span style="font-weight:400">(días háb.)</span>','center','Meta regulatoria del tipo. Si el paso tiene meta propia en Parametrización, se usa esa')
+    + th('Vencidos') + th('Por vencer','center','Les quedan '+d.proximos+' días hábiles o menos') + th('En plazo') + th('Total En Trámite') + th('% vencido')
+    + '</tr></thead><tbody>';
+  T.forEach(t=>{
+    const pct = t.total ? Math.round(100*t.vencidos/t.total) : 0;
+    h += '<tr onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">'
+      + '<td style="padding:5px 8px;border:'+brd+';font-weight:600;white-space:nowrap;text-align:left">'+_icnEleEsc(t.tipo)+'</td>'
+      + td(t.meta + (t.metas_paso ? ' <span style="color:var(--text3);font-size:10px" title="Algunos pasos de este tipo tienen meta propia">· por paso</span>' : ''))
+      + clic(t.vencidos, t.slug, 'vencido', '#b91c1c') + clic(t.por_vencer, t.slug, 'por_vencer', '#b45309')
+      + td(nf(t.en_plazo)) + td(nf(t.total)) + td(pct+' %') + '</tr>';
+  });
+  const pT = tot('total') ? Math.round(100*tot('vencidos')/tot('total')) : 0;
+  h += '<tr style="font-weight:700;background:var(--bg3)"><td style="padding:5px 8px;border:'+brd+'">Total</td>'+td('')
+    + clic(tot('vencidos'), '', 'vencido', '#b91c1c') + clic(tot('por_vencer'), '', 'por_vencer', '#b45309')
+    + td(nf(tot('en_plazo'))) + td(nf(tot('total'))) + td(pT+' %') + '</tr></tbody></table></div>';
+  document.getElementById('vn-resumen').innerHTML = T.length ? h : '';
+
+  // Filtros (cada lista muestra lo que hay con los demás filtros puestos)
+  const ops = (k, campo, todos, lbl) => {
+    const vals = [...new Set(_vnFiltradas(k).map(r=>r[campo]))].filter(Boolean).sort((a,b)=>(lbl?lbl(a):a).localeCompare(lbl?lbl(b):b,'es'));
+    if(_vnF[k] && !vals.includes(_vnF[k])) vals.unshift(_vnF[k]);
+    return '<option value="">'+todos+'</option>'+vals.map(v=>'<option value="'+_icnEleEsc(v)+'"'+(v===_vnF[k]?' selected':'')+'>'+_icnEleEsc(lbl?lbl(v):v)+'</option>').join('');
+  };
+  const sel = (k, campo, todos, titulo, lbl) => '<label style="display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:3px">'+titulo
+    + '<select onchange="vnFiltro(\''+k+'\',this.value)" style="font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);max-width:230px">'+ops(k,campo,todos,lbl)+'</select></label>';
+  const nE = e => _vnFiltradas('estado').filter(r=>!e || r.estado===e).length;
+  const chip = (e,t) => '<button type="button" class="icn-chip" onclick="vnFiltro(\'estado\',\''+e+'\')" style="'+(_vnF.estado===e ? 'background:var(--accent,#2563eb);color:#fff;border-color:transparent' : '')+'">'+t+' <b>'+nf(nE(e))+'</b></button>';
+  document.getElementById('vn-filtros').innerHTML =
+    '<div style="display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap">'+chip('','Todos')+chip('vencido','Vencidos')+chip('por_vencer','Por vencer')+'</div>'
+    + sel('tipo','slug','Todos','Tipo', v=>_VN_CORTO[v]||v) + sel('zona','zona','Todas','Zona') + sel('gestor','gestor','Todos','Gestor')
+    + '<label style="display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:3px">Buscar<input id="vn-q" type="search" value="'+_icnEleEsc(_vnF.q)+'" placeholder="Radicado, municipio o paso" oninput="_vnF.q=this.value;vnRenderLista()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);width:210px"></label>';
+  vnRenderLista();
+}
+
+function vnRenderLista(){
+  const el = document.getElementById('vn-lista'); if(!el || !_vnData) return;
+  const brd = '1px solid var(--border)';
+  const filas = _vnFiltradas();
+  if(!filas.length){ el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3)">No hay radicados vencidos ni por vencer con estos filtros.</div>'; return; }
+  const th = (t,al) => '<th style="padding:6px 8px;font-size:10.5px;font-weight:700;color:var(--text);background:var(--bg3);border:'+brd+';text-align:'+(al||'left')+';white-space:nowrap;position:sticky;top:0">'+t+'</th>';
+  const td = (c,ex) => '<td style="padding:4px 8px;border:'+brd+';white-space:nowrap;text-align:left'+(ex||'')+'">'+c+'</td>';
+  let h = '<div style="font-size:11px;color:var(--text3);margin-bottom:6px">'+filas.length.toLocaleString('es-CO')+' radicados'
+    + (filas.length > _VN_MAX ? ' · se muestran los primeros '+_VN_MAX+' (los más vencidos); el Excel los trae todos' : '')+'</div>'
+    + '<div style="overflow:auto;max-height:560px"><table style="border-collapse:collapse;font-size:11px;width:100%"><thead><tr>'
+    + th('Radicado')+th('Tipo')+th('Paso')+th('Gestor')+th('Zona')+th('Municipio')+th('Llegó al paso')+th('Días háb.','center')+th('Meta','center')+th('Vence','center')+th('Estado')
+    + '</tr></thead><tbody>';
+  filas.slice(0, _VN_MAX).forEach(r=>{
+    h += '<tr onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">'
+      + td('<b>'+_icnEleEsc(r.radicado)+'</b>') + td(_icnEleEsc(_VN_CORTO[r.slug]||r.tipo)) + td(_icnEleEsc(r.paso),';white-space:normal;min-width:140px')
+      + td(_icnEleEsc(r.gestor)) + td(_icnEleEsc(String(r.zona||'').replace(/^Zona /,''))) + td(_icnEleEsc(r.municipio))
+      + '<td style="padding:4px 8px;border:'+brd+';white-space:nowrap;text-align:left" title="'+_icnEleEsc(r.origen)+'">'+_epFechaLbl((r.fecha_base||'').slice(0,10))+'</td>'
+      + td(r.dias.toLocaleString('es-CO'),';text-align:center') + td(r.meta,';text-align:center') + td(_epFechaLbl(r.vence),';text-align:center')
+      + td(_vnEstadoTxt(r),';font-weight:700;color:'+_vnColor(r)) + '</tr>';
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+async function vnExportarExcel(){
+  if(!_vnData) return;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Vencimientos');
+  ws.columns = [{header:'Radicado',width:22},{header:'Tipo',width:40},{header:'Paso',width:36},{header:'Gestor',width:34},
+    {header:'Zona',width:16},{header:'Municipio',width:18},{header:'Llegó al paso',width:20},{header:'Origen de la fecha',width:18},
+    {header:'Días hábiles',width:12},{header:'Meta (días háb.)',width:14},{header:'Vence',width:12},{header:'Estado',width:22}];
+  _vnFiltradas().forEach(r=>ws.addRow([r.radicado, r.tipo, r.paso, r.gestor, r.zona, r.municipio, (r.fecha_base||'').slice(0,16),
+    r.origen, r.dias, r.meta, r.vence, _vnEstadoTxt(r)]));
+  ws.getRow(1).font = {bold:true};
+  const rs = wb.addWorksheet('Resumen por tipo');
+  rs.columns = [{header:'Tipo',width:44},{header:'Meta del tipo',width:13},{header:'Vencidos',width:10},{header:'Por vencer',width:11},
+    {header:'En plazo',width:10},{header:'Total En Trámite',width:16}];
+  (_vnData.tipos||[]).forEach(t=>rs.addRow([t.tipo, t.meta, t.vencidos, t.por_vencer, t.en_plazo, t.total]));
+  rs.getRow(1).font = {bold:true};
+  const buf = await wb.xlsx.writeBuffer();
+  _expDescargarBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+    'Radicados vencidos y por vencer '+(_vnData.fecha_snap||'')+'.xlsx');
+}
+// ===== FIN VENCIMIENTOS =====
 
 // ===== DAILY CANTIDADES =====
 let _dcFechas = [];
