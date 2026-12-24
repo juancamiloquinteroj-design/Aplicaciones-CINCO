@@ -11186,7 +11186,8 @@ const _VN_CORTO = {abt:'Acometidas BT', lbt:'Legalización BT', pme:'Parametriza
   agpe:'AGPE', tri:'Trifásica BT', cin:'5+ Acometidas', pro:'Provisional'};
 const _VN_MAX = 500;   // filas que se pintan; el Excel lleva todas
 let _vnData = null, _vnSeq = 0;
-const _vnF = {estado:'', tipo:'', zona:'', gestor:'', q:''};
+const _vnF = {estado:'', tipo:'', zona:'', municipio:'', gestor:'', paso:'', q:''};
+const _VN_DIMS = ['zona','municipio','gestor','paso','tipo'];
 
 function vnIniciar(){ if(!_vnData) vnCargar(); else vnRender(); }
 
@@ -11210,20 +11211,23 @@ function _vnEstadoTxt(r){
   if(r.restan === 0) return 'Vence hoy';
   return r.restan===1 ? 'Falta 1 día' : 'Faltan '+r.restan+' días';
 }
-const _vnColor = r => r.estado==='vencido' ? '#b91c1c' : '#b45309';
+const _vnColor = r => r.estado==='vencido' ? '#b91c1c' : r.estado==='por_vencer' ? '#b45309' : '#047857';
 
 function _vnFiltradas(ignorar){
   const q = _vnF.q.trim().toLowerCase();
   return (_vnData?.radicados || []).filter(r =>
-    (ignorar==='estado' || !_vnF.estado || r.estado===_vnF.estado) &&
-    (ignorar==='tipo'   || !_vnF.tipo   || r.slug===_vnF.tipo) &&
-    (ignorar==='zona'   || !_vnF.zona   || r.zona===_vnF.zona) &&
-    (ignorar==='gestor' || !_vnF.gestor || r.gestor===_vnF.gestor) &&
+    (ignorar==='estado' || ignorar==='resumen' || (_vnF.estado ? r.estado===_vnF.estado : r.estado!=='en_plazo')) &&
+    (ignorar==='tipo'   || ignorar==='resumen' || !_vnF.tipo || r.slug===_vnF.tipo) &&
+    (ignorar==='zona'      || !_vnF.zona      || r.zona===_vnF.zona) &&
+    (ignorar==='municipio' || !_vnF.municipio || r.municipio===_vnF.municipio) &&
+    (ignorar==='gestor'    || !_vnF.gestor    || r.gestor===_vnF.gestor) &&
+    (ignorar==='paso'      || !_vnF.paso      || r.paso===_vnF.paso) &&
     (!q || (r.radicado+' '+r.municipio+' '+r.paso).toLowerCase().includes(q)));
 }
 
 function vnFiltro(k, v){ _vnF[k] = v; vnRender(); }
-function vnVerTipo(slug, estado){ _vnF.tipo = slug; _vnF.estado = estado; _vnF.zona = ''; _vnF.gestor = ''; vnRender();
+function vnLimpiar(){ Object.keys(_vnF).forEach(k=>_vnF[k]=''); vnRender(); }
+function vnVerTipo(slug, estado){ _vnF.tipo = slug; _vnF.estado = estado; vnRender();
   document.getElementById('vn-lista')?.scrollIntoView({behavior:'smooth', block:'start'}); }
 
 function vnRender(){
@@ -11244,7 +11248,13 @@ function vnRender(){
     : 'Todavía no hay descargas de la consulta diaria.';
 
   // Resumen por tipo
-  const T = d.tipos || [], tot = k => T.reduce((s,t)=>s+t[k],0);
+  // Resumen por tipo con los filtros de zona, municipio, gestor, paso y buscador (no los de tipo ni estado)
+  const base = _vnFiltradas('resumen'), porSlug = {};
+  base.forEach(r=>{ const t = porSlug[r.slug] = porSlug[r.slug] || {vencidos:0, por_vencer:0, en_plazo:0, total:0};
+    t[r.estado==='vencido' ? 'vencidos' : r.estado]++; t.total++; });
+  const T = (d.tipos || []).filter(t=>porSlug[t.slug]).map(t=>({...t, ...porSlug[t.slug]})), tot = k => T.reduce((s,t)=>s+t[k],0);
+  const activos = ['zona','municipio','gestor','paso'].filter(k=>_vnF[k]).map(k=>_vnF[k]);
+  if(_vnF.q.trim()) activos.push('«'+_vnF.q.trim()+'»');
   let h = '<div style="display:inline-block;overflow-x:auto;max-width:100%"><table style="border-collapse:collapse;font-size:11.5px"><thead><tr>'
     + th('Tipo de solicitud','left') + th('Meta del tipo<br><span style="font-weight:400">(días háb.)</span>','center','Meta regulatoria del tipo. Si el paso tiene meta propia en Parametrización, se usa esa')
     + th('Vencidos') + th('Por vencer','center','Les quedan '+d.proximos+' días hábiles o menos') + th('En plazo') + th('Total En Trámite') + th('% vencido')
@@ -11261,7 +11271,8 @@ function vnRender(){
   h += '<tr style="font-weight:700;background:var(--bg3)"><td style="padding:5px 8px;border:'+brd+'">Total</td>'+td('')
     + clic(tot('vencidos'), '', 'vencido', '#b91c1c') + clic(tot('por_vencer'), '', 'por_vencer', '#b45309')
     + td(nf(tot('en_plazo'))) + td(nf(tot('total'))) + td(pT+' %') + '</tr></tbody></table></div>';
-  document.getElementById('vn-resumen').innerHTML = T.length ? h : '';
+  document.getElementById('vn-resumen').innerHTML = (activos.length ? '<div style="font-size:11px;color:var(--text3);margin-bottom:6px">Resumen filtrado por: <b>'+activos.map(_icnEleEsc).join(' · ')+'</b></div>' : '')
+    + (T.length ? h : '<div style="padding:10px;color:var(--text3);font-size:12px">No hay radicados En Trámite con estos filtros.</div>');
 
   // Filtros (cada lista muestra lo que hay con los demás filtros puestos)
   const ops = (k, campo, todos, lbl) => {
@@ -11271,20 +11282,27 @@ function vnRender(){
   };
   const sel = (k, campo, todos, titulo, lbl) => '<label style="display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:3px">'+titulo
     + '<select onchange="vnFiltro(\''+k+'\',this.value)" style="font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);max-width:230px">'+ops(k,campo,todos,lbl)+'</select></label>';
-  const nE = e => _vnFiltradas('estado').filter(r=>!e || r.estado===e).length;
+  const nE = e => _vnFiltradas('estado').filter(r=>e ? r.estado===e : r.estado!=='en_plazo').length;
   const chip = (e,t) => '<button type="button" class="icn-chip" onclick="vnFiltro(\'estado\',\''+e+'\')" style="'+(_vnF.estado===e ? 'background:var(--accent,#2563eb);color:#fff;border-color:transparent' : '')+'">'+t+' <b>'+nf(nE(e))+'</b></button>';
+  const hay = Object.values(_vnF).some(Boolean);
   document.getElementById('vn-filtros').innerHTML =
-    '<div style="display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap">'+chip('','Todos')+chip('vencido','Vencidos')+chip('por_vencer','Por vencer')+'</div>'
-    + sel('tipo','slug','Todos','Tipo', v=>_VN_CORTO[v]||v) + sel('zona','zona','Todas','Zona') + sel('gestor','gestor','Todos','Gestor')
-    + '<label style="display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:3px">Buscar<input id="vn-q" type="search" value="'+_icnEleEsc(_vnF.q)+'" placeholder="Radicado, municipio o paso" oninput="_vnF.q=this.value;vnRenderLista()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);width:210px"></label>';
+    '<div style="display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;flex-basis:100%">'+chip('','Vencidos y por vencer')+chip('vencido','Vencidos')+chip('por_vencer','Por vencer')+chip('en_plazo','En plazo')
+    + (hay ? '<button type="button" class="icn-chip" onclick="vnLimpiar()" title="Quitar todos los filtros">✕ Limpiar filtros</button>' : '')+'</div>'
+    + sel('zona','zona','Todas','Zona') + sel('municipio','municipio','Todos','Municipio') + sel('gestor','gestor','Todos','Gestor')
+    + sel('paso','paso','Todos','Paso') + sel('tipo','slug','Todos','Tipo', v=>_VN_CORTO[v]||v)
+    + '<label style="display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:3px">Buscar<input id="vn-q" type="search" value="'+_icnEleEsc(_vnF.q)+'" placeholder="Radicado, municipio o paso" oninput="_vnF.q=this.value;_vnBuscar()" style="font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);width:210px"></label>';
   vnRenderLista();
 }
+
+let _vnTq = 0;
+function _vnBuscar(){ clearTimeout(_vnTq); _vnTq = setTimeout(()=>{ const pos = document.getElementById('vn-q')?.selectionStart; vnRender();
+  const q = document.getElementById('vn-q'); if(q){ q.focus(); if(pos!=null) q.setSelectionRange(pos,pos); } }, 250); }
 
 function vnRenderLista(){
   const el = document.getElementById('vn-lista'); if(!el || !_vnData) return;
   const brd = '1px solid var(--border)';
   const filas = _vnFiltradas();
-  if(!filas.length){ el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3)">No hay radicados vencidos ni por vencer con estos filtros.</div>'; return; }
+  if(!filas.length){ el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3)">No hay radicados con estos filtros.</div>'; return; }
   const th = (t,al) => '<th style="padding:6px 8px;font-size:10.5px;font-weight:700;color:var(--text);background:var(--bg3);border:'+brd+';text-align:'+(al||'left')+';white-space:nowrap;position:sticky;top:0">'+t+'</th>';
   const td = (c,ex) => '<td style="padding:4px 8px;border:'+brd+';white-space:nowrap;text-align:left'+(ex||'')+'">'+c+'</td>';
   let h = '<div style="font-size:11px;color:var(--text3);margin-bottom:6px">'+filas.length.toLocaleString('es-CO')+' radicados'
