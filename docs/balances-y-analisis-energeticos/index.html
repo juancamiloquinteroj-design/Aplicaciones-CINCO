@@ -11249,7 +11249,8 @@ const _VN_COL = {vencido:'#ef476f', por_vencer:'#f59e0b', en_plazo:'#10b981'};
 const _VN_TXT = {vencido:'Vencidos', por_vencer:'Por vencer', en_plazo:'En plazo'};
 const _VN_MAX = 500;   // filas que se pintan; el Excel lleva todas
 let _vnData = null, _vnSeq = 0, _vnChZona = null, _vnChGestor = null, _vnTq = 0;
-const _vnF = {tipo:'', zona:'', municipio:'', paso:'', gestor:'', estado:'', q:''};
+// zona/municipio/paso/gestor: listas (varias a la vez; vacía = todas)
+const _vnF = {tipo:'', zona:[], municipio:[], paso:[], gestor:[], estado:'', q:''};
 
 function vnIniciar(){
   if(!window._vnSelFuera){ window._vnSelFuera = true;
@@ -11279,18 +11280,18 @@ function _vnFiltradas(ignorar){
   return (_vnData?.radicados || []).filter(r =>
     (!_vnF.tipo || r.slug===_vnF.tipo) &&
     (ignorar==='estado' || (_vnF.estado ? r.estado===_vnF.estado : r.estado!=='en_plazo')) &&
-    _VN_SELS.every(k => ignorar===k || !_vnF[k] || r[k]===_vnF[k]) &&
+    _VN_SELS.every(k => ignorar===k || !_vnF[k].length || _vnF[k].includes(r[k])) &&
     (!q || (r.radicado+' '+r.municipio).toLowerCase().includes(q)));
 }
 
 function vnIrATipo(t){
   _vnF.tipo = t==='todos' ? '' : t;
   ['todos', ...Object.keys(_VN_CORTO)].forEach(k=>document.getElementById('vn-btn-'+k)?.classList.toggle('activo', k===t));
-  _VN_SELS.forEach(k=>_vnF[k]='');
+  _VN_SELS.forEach(k=>_vnF[k]=[]);
   vnRender();
 }
 function vnEstado(e){ _vnF.estado = e; vnRender(); }
-function vnLimpiar(){ _VN_SELS.forEach(k=>_vnF[k]=''); _vnF.q=''; _vnF.estado=''; const q=document.getElementById('vn-q'); if(q) q.value=''; vnRender(); }
+function vnLimpiar(){ _VN_SELS.forEach(k=>_vnF[k]=[]); _vnF.q=''; _vnF.estado=''; const q=document.getElementById('vn-q'); if(q) q.value=''; vnRender(); }
 function vnBuscar(v){ _vnF.q = v; clearTimeout(_vnTq); _vnTq = setTimeout(vnRender, 250); }
 
 // ---- desplegables con buscador (mismo comportamiento que Evaluación de Personas)
@@ -11301,20 +11302,39 @@ function vnSelToggle(key, evt){
   _VN_SELS.forEach(k=>document.getElementById('vn-sel-'+k+'-drop')?.classList.add('hidden'));
   if(!abierto){ vnSelRender(key, ''); drop.classList.remove('hidden'); const q = document.getElementById('vn-sel-'+key+'-q'); if(q){ q.value=''; q.focus(); } }
 }
+// Desde las gráficas: deja solo ese valor
 function vnSelSelect(key, val){
-  _vnF[key] = val;
+  _vnF[key] = val ? [val] : [];
   document.getElementById('vn-sel-'+key+'-drop')?.classList.add('hidden');
   vnRender();
 }
-function vnSelRender(key, q){
-  const cont = document.getElementById('vn-sel-'+key+'-opts'); if(!cont) return;
-  const lbl0 = key==='zona' ? 'Todas' : 'Todos', sel = _vnF[key];
+// Casillas: marcar/desmarcar sin cerrar el desplegable
+function vnSelMarcar(key, val){
+  const l = _vnF[key], i = l.indexOf(val);
+  if(i >= 0) l.splice(i, 1); else l.push(val);
+  vnRender(); vnSelRender(key, document.getElementById('vn-sel-'+key+'-q')?.value || '');
+}
+function vnSelTodos(key, marcar){
+  const q = document.getElementById('vn-sel-'+key+'-q')?.value || '';
+  _vnF[key] = marcar ? _vnSelOpciones(key, q).opts : [];
+  vnRender(); vnSelRender(key, q);
+}
+function _vnSelOpciones(key, q){
   const cuenta = {}; _vnFiltradas(key).forEach(r=>{ if(r[key]) cuenta[r[key]] = (cuenta[r[key]]||0)+1; });
   let opts = Object.keys(cuenta).sort((a,b)=>a.localeCompare(b,'es'));
-  if(sel && !opts.includes(sel)) opts.unshift(sel);
+  _vnF[key].forEach(v=>{ if(!opts.includes(v)) opts.push(v); });
   if(q) opts = opts.filter(o=>o.toLowerCase().includes(q.toLowerCase()));
-  const op = (v, txt, n) => '<div class="icn-sel-opt'+(sel===v?' selected':'')+'" onclick="vnSelSelect(\''+key+'\',\''+v.replace(/\\/g,'\\\\').replace(/'/g,"\\'")+'\')"><input type="radio" '+(sel===v?'checked':'')+'>'+_icnEleEsc(txt)+(n!=null ? ' <span style="margin-left:auto;color:var(--text3);font-weight:400">'+n.toLocaleString('es-CO')+'</span>' : '')+'</div>';
-  cont.innerHTML = op('', lbl0) + opts.map(o=>op(o, o, cuenta[o]||0)).join('');
+  return {opts, cuenta};
+}
+function vnSelRender(key, q){
+  const cont = document.getElementById('vn-sel-'+key+'-opts'); if(!cont) return;
+  const sel = _vnF[key], {opts, cuenta} = _vnSelOpciones(key, q);
+  const enc = v => v.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  const btn = (t, m) => '<button type="button" onclick="event.stopPropagation();vnSelTodos(\''+key+'\','+m+')" style="flex:1;font-size:11px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;background:var(--bg3);color:var(--text1);cursor:pointer">'+t+'</button>';
+  cont.innerHTML = '<div style="display:flex;gap:4px;margin-bottom:4px">'+btn('Marcar todos', true)+btn('Limpiar', false)+'</div>'
+    + (opts.length ? '' : '<div style="padding:6px;font-size:12px;color:var(--text3)">Sin opciones</div>')
+    + opts.map(o=>{ const on = sel.includes(o);
+      return '<div class="icn-sel-opt'+(on?' selected':'')+'" onclick="event.stopPropagation();vnSelMarcar(\''+key+'\',\''+enc(o)+'\')"><input type="checkbox" '+(on?'checked':'')+' style="accent-color:var(--azul);pointer-events:none">'+_icnEleEsc(o)+' <span style="margin-left:auto;color:var(--text3);font-weight:400">'+(cuenta[o]||0).toLocaleString('es-CO')+'</span></div>'; }).join('');
 }
 
 function _vnEstadoTxt(r){
@@ -11327,11 +11347,13 @@ function vnRender(){
   const d = _vnData; if(!d) return;
   // botones: etiqueta y resaltado de filtros activos
   _VN_SELS.forEach(k=>{
-    const lbl = document.getElementById('vn-sel-'+k+'-lbl'); if(lbl) lbl.textContent = _vnF[k] || (k==='zona' ? 'Todas' : 'Todos');
-    document.getElementById('vn-sel-'+k+'-btn')?.classList.toggle('active-filter', !!_vnF[k]);
+    const l = _vnF[k], lbl = document.getElementById('vn-sel-'+k+'-lbl');
+    if(lbl) lbl.textContent = !l.length ? (k==='zona' ? 'Todas' : 'Todos') : l.length===1 ? l[0] : l.length+' seleccionados';
+    const b = document.getElementById('vn-sel-'+k+'-btn');
+    if(b){ b.classList.toggle('active-filter', !!l.length); b.title = l.join('\n'); }
   });
   ['', 'vencido', 'por_vencer', 'en_plazo'].forEach(e=>document.getElementById('vn-est-'+e)?.classList.toggle('active', _vnF.estado===e));
-  document.getElementById('vn-limpiar')?.classList.toggle('hidden', !(_VN_SELS.some(k=>_vnF[k]) || _vnF.q || _vnF.estado));
+  document.getElementById('vn-limpiar')?.classList.toggle('hidden', !(_VN_SELS.some(k=>_vnF[k].length) || _vnF.q || _vnF.estado));
 
   // línea de resumen (con todos los filtros salvo el de estado)
   const nf = v => Number(v||0).toLocaleString('es-CO');
