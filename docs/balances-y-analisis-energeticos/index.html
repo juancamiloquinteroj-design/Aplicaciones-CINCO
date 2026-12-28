@@ -2435,6 +2435,7 @@ html,body{overflow-x:hidden;margin:0}
         </div>
         <span style="margin-left:6px;border-left:1px solid var(--border);height:18px"></span>
         <button id="ep-btn-etiquetas" class="icn-chip active" onclick="epToggleDatalabels()" title="Mostrar/ocultar etiquetas en las gráficas">Etiquetas</button>
+        <button id="ep-btn-acum-mes" class="icn-chip" onclick="epToggleAcumMes()" title="Junta los días en una barra por mes, con el total acumulado del mes">Acumulado mes</button>
       </div>
 
       </div>
@@ -2446,7 +2447,7 @@ html,body{overflow-x:hidden;margin:0}
       <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px">
         <div class="card" style="padding:14px" id="ep-wrap-diario">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" data-exp-titulo>Productividad Diaria</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text1);flex:1;text-align:center" data-exp-titulo><span id="ep-diario-tit">Productividad Diaria</span><div id="ep-diario-hint" class="no-exportar" style="font-size:10.5px;font-weight:400;color:var(--text3)"></div></div>
             <div style="display:flex;gap:2px">
               <button class="no-exportar" title="Exportar PNG" onclick="_expImagenChart('ep-wrap-diario','eval_personas_diario',event)" style="border:none;background:none;cursor:pointer;font-size:17px;padding:2px 4px;line-height:1;opacity:.7" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">🖼</button>
             </div>
@@ -12577,13 +12578,60 @@ function _epPieBarras(filas){
 }
 
 // ---- Chart: Productividad Diaria ----
+// Acumulado mes: una barra por mes con la suma de sus días. En Trámite = al iniciar el mes
+// (primer día con descarga dentro del período elegido).
+let _epAcumMes = false;
+function epToggleAcumMes(){
+  _epAcumMes = !_epAcumMes;
+  document.getElementById('ep-btn-acum-mes')?.classList.toggle('active', _epAcumMes);
+  epRenderDiario();
+}
+const _EP_MES_CORTO = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function _epPorMes(filas){
+  const m = new Map();
+  filas.forEach(f=>{
+    const k = f.fecha.slice(0,7);
+    if(!m.has(k)) m.set(k, {fecha:_EP_MES_CORTO[+k.slice(5,7)-1]+' '+k.slice(0,4), _desde:f.fecha, _hasta:f.fecha, en_tramite:f.en_tramite});
+    const g = m.get(k);
+    g._hasta = f.fecha;
+    if(g.en_tramite==null && f.en_tramite!=null) g.en_tramite = f.en_tramite;
+    Object.entries(f).forEach(([c,v])=>{ if(c!=='en_tramite' && c!=='fecha' && typeof v==='number') g[c] = (g[c]||0) + v; });
+  });
+  return [...m.values()];
+}
+// Días que caben sin apretar las barras (según el ancho de la gráfica)
+function _epDiasVisibles(canvas){
+  const w = (canvas.parentElement && canvas.parentElement.clientWidth) || 700;
+  return Math.max(7, Math.floor(w / 55));
+}
 function epRenderDiario(){
   const canvas = document.getElementById('ch-ep-diario');
   if(!canvas) return;
   if(_chEpDiario){ _chEpDiario.destroy(); _chEpDiario=null; }
   const stray = Chart.getChart(canvas); if(stray) stray.destroy();
+  const hint = document.getElementById('ep-diario-hint'), tit = document.getElementById('ep-diario-tit');
+  if(hint) hint.textContent = '';
+  if(tit) tit.textContent = _epAcumMes ? 'Productividad Acumulada por Mes' : 'Productividad Diaria';
   if(!_epDatosFecha.length){ canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height); return; }
-  _chEpDiario = new Chart(canvas, _epCfgDiario(_epDatosFecha, true));
+  if(_epAcumMes){
+    const meses = _epPorMes(_epDatosFecha);
+    const cfg = _epCfgDiario(meses, false);
+    const lin = cfg.data.datasets.find(d=>d.type==='line'); if(lin) lin.label = 'En Trámite al iniciar el mes';
+    cfg.options.scales.y1.title.text = 'En Trámite al iniciar el mes';
+    cfg.options.plugins.tooltip.callbacks.title = its=>{ const g = meses[its[0]?.dataIndex]; return g ? g.fecha+': '+_epcCorta(g._desde)+' a '+_epcCorta(g._hasta) : ''; };
+    if(hint) hint.textContent = 'Suma de los días del período elegido, mes por mes';
+    _chEpDiario = new Chart(canvas, cfg);
+    return;
+  }
+  const cfg = _epCfgDiario(_epDatosFecha, true), n = _epDiasVisibles(canvas), tot = _epDatosFecha.length;
+  if(tot > n){
+    // Solo los últimos días; los anteriores se ven arrastrando la gráfica
+    cfg.options.scales.x.min = tot - n; cfg.options.scales.x.max = tot - 1;
+    cfg.options.plugins.zoom = {pan:{enabled:true, mode:'x'}, zoom:{wheel:{enabled:false}, pinch:{enabled:false}}, limits:{x:{min:0, max:tot-1, minRange:n-1}}};
+    cfg.options.plugins.datalabels = Object.assign({}, cfg.options.plugins.datalabels||{}, {clip:true});
+    if(hint) hint.textContent = 'Últimos '+n+' de '+tot+' días · arrastre la gráfica hacia la derecha para ver los anteriores';
+  }
+  _chEpDiario = new Chart(canvas, cfg);
 }
 // Configuración de Productividad Diaria (la usa también el correo diario).
 function _epCfgDiario(_epDatosFecha, interactiva){
